@@ -12,6 +12,17 @@ type NutritionItem = {
   servingUnit: string | null;
 };
 
+type LogEntry = {
+  id: string;
+  itemId: string;
+  containerId: string | null;
+  quantity: number;
+  timeOffsetSec: number | null;
+  distanceOffsetM: number | null;
+  rating: number | null;
+  notes: string | null;
+};
+
 const CATEGORY_LABEL: Record<NutritionItem["category"], string> = {
   FOOD: "Food",
   HYDRATION: "Hydration",
@@ -21,11 +32,16 @@ const CATEGORY_LABEL: Record<NutritionItem["category"], string> = {
 export default function LogEntryForm({
   workoutId,
   items,
+  entry,
+  onDone,
 }: {
   workoutId: string;
   items: NutritionItem[];
+  entry?: LogEntry;
+  onDone?: () => void;
 }) {
   const router = useRouter();
+  const isEditing = Boolean(entry);
   const loggableItems = useMemo(
     () => items.filter((i) => i.category !== "CONTAINER"),
     [items]
@@ -35,14 +51,20 @@ export default function LogEntryForm({
     [items]
   );
 
-  const [itemId, setItemId] = useState(loggableItems[0]?.id ?? "");
-  const [containerId, setContainerId] = useState("");
-  const [quantity, setQuantity] = useState("1");
-  const [hours, setHours] = useState("");
-  const [minutes, setMinutes] = useState("");
-  const [distance, setDistance] = useState("");
-  const [rating, setRating] = useState(3);
-  const [notes, setNotes] = useState("");
+  const initialHours = entry?.timeOffsetSec != null ? Math.floor(entry.timeOffsetSec / 3600) : "";
+  const initialMinutes =
+    entry?.timeOffsetSec != null ? Math.floor((entry.timeOffsetSec % 3600) / 60) : "";
+  const initialDistance =
+    entry?.distanceOffsetM != null ? (entry.distanceOffsetM / 1609.344).toFixed(2) : "";
+
+  const [itemId, setItemId] = useState(entry?.itemId ?? loggableItems[0]?.id ?? "");
+  const [containerId, setContainerId] = useState(entry?.containerId ?? "");
+  const [quantity, setQuantity] = useState(entry?.quantity?.toString() ?? "1");
+  const [hours, setHours] = useState(initialHours === "" ? "" : String(initialHours));
+  const [minutes, setMinutes] = useState(initialMinutes === "" ? "" : String(initialMinutes));
+  const [distance, setDistance] = useState(initialDistance);
+  const [rating, setRating] = useState(entry?.rating ?? 3);
+  const [notes, setNotes] = useState(entry?.notes ?? "");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -72,34 +94,42 @@ export default function LogEntryForm({
     const distanceOffsetM = distance ? parseFloat(distance) * 1609.344 : undefined;
 
     try {
-      const res = await fetch("/api/log-entries", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          workoutId,
-          itemId,
-          containerId: containerId || undefined,
-          quantity: quantity ? parseFloat(quantity) : 1,
-          timeOffsetSec,
-          distanceOffsetM,
-          rating,
-          notes: notes || undefined,
-        }),
-      });
+      const res = await fetch(
+        isEditing ? `/api/log-entries/${entry!.id}` : "/api/log-entries",
+        {
+          method: isEditing ? "PATCH" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            workoutId: isEditing ? undefined : workoutId,
+            itemId,
+            containerId: containerId || undefined,
+            quantity: quantity ? parseFloat(quantity) : 1,
+            timeOffsetSec,
+            distanceOffsetM,
+            rating,
+            notes: notes || undefined,
+          }),
+        }
+      );
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        throw new Error(body.error ? JSON.stringify(body.error) : "Failed to log entry");
+        throw new Error(body.error ? JSON.stringify(body.error) : "Failed to save entry");
       }
-      setQuantity("1");
-      setContainerId("");
-      setHours("");
-      setMinutes("");
-      setDistance("");
-      setNotes("");
-      setRating(3);
+
+      if (isEditing) {
+        onDone?.();
+      } else {
+        setQuantity("1");
+        setContainerId("");
+        setHours("");
+        setMinutes("");
+        setDistance("");
+        setNotes("");
+        setRating(3);
+      }
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to log entry");
+      setError(err instanceof Error ? err.message : "Failed to save entry");
     } finally {
       setSubmitting(false);
     }
@@ -230,13 +260,24 @@ export default function LogEntryForm({
 
       {error && <p className="text-sm text-red-600">{error}</p>}
 
-      <button
-        type="submit"
-        disabled={submitting}
-        className="self-start rounded-md bg-foreground text-background px-4 py-2 text-sm font-medium disabled:opacity-50"
-      >
-        {submitting ? "Logging…" : "Log entry"}
-      </button>
+      <div className="flex gap-2">
+        <button
+          type="submit"
+          disabled={submitting}
+          className="self-start rounded-md bg-foreground text-background px-4 py-2 text-sm font-medium disabled:opacity-50"
+        >
+          {submitting ? "Saving…" : isEditing ? "Save changes" : "Log entry"}
+        </button>
+        {isEditing && (
+          <button
+            type="button"
+            onClick={onDone}
+            className="self-start rounded-md border border-black/15 dark:border-white/20 px-4 py-2 text-sm font-medium"
+          >
+            Cancel
+          </button>
+        )}
+      </div>
     </form>
   );
 }
