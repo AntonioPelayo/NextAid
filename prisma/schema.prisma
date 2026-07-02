@@ -1,0 +1,55 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+model Workout {
+  id          String      @id @default(cuid())
+  name        String
+  sourceType  String      @default("gpx")
+  points      String // JSON-encoded array of {lat, lon, ele, time}
+  distanceM   Float
+  durationSec Int
+  startedAt   DateTime?
+  uploadedAt  DateTime    @default(now())
+  logEntries  LogEntry[]
+}
+
+enum NutritionCategory {
+  FOOD
+  HYDRATION
+  CONTAINER
+}
+
+model NutritionItem {
+  id         String            @id @default(cuid())
+  category   NutritionCategory
+  subtype    String // e.g. gel, bar, chew, drink_mix, water, bottle, flask, bladder
+  name       String
+  brand      String?
+  notes      String?
+  createdAt  DateTime          @default(now())
+  logEntries LogEntry[]
+}
+
+model LogEntry {
+  id                 String        @id @default(cuid())
+  workout            Workout       @relation(fields: [workoutId], references: [id], onDelete: Cascade)
+  workoutId          String
+  item               NutritionItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  itemId             String
+  timeOffsetSec       Int?
+  distanceOffsetM     Float?
+  rating             Int? // 1-5, how it went
+  notes              String?
+  createdAt          DateTime      @default(now())
+}

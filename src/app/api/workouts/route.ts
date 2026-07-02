@@ -1,0 +1,60 @@
+import { NextRequest, NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
+import { parseGpx } from "@/lib/gpx";
+
+export async function GET() {
+  const workouts = await prisma.workout.findMany({
+    orderBy: { uploadedAt: "desc" },
+    select: {
+      id: true,
+      name: true,
+      distanceM: true,
+      durationSec: true,
+      startedAt: true,
+      uploadedAt: true,
+    },
+  });
+  return NextResponse.json(workouts);
+}
+
+export async function POST(req: NextRequest) {
+  const formData = await req.formData();
+  const file = formData.get("file");
+
+  if (!(file instanceof File)) {
+    return NextResponse.json({ error: "No file provided" }, { status: 400 });
+  }
+
+  if (!file.name.toLowerCase().endsWith(".gpx")) {
+    return NextResponse.json(
+      { error: "Only .gpx files are supported right now" },
+      { status: 400 }
+    );
+  }
+
+  const text = await file.text();
+
+  let parsed;
+  try {
+    parsed = parseGpx(text);
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Failed to parse GPX file" },
+      { status: 400 }
+    );
+  }
+
+  const workout = await prisma.workout.create({
+    data: {
+      name: file.name.replace(/\.gpx$/i, ""),
+      sourceType: "gpx",
+      points: JSON.stringify(parsed.points),
+      distanceM: parsed.distanceM,
+      durationSec: parsed.durationSec,
+      startedAt: parsed.startedAt,
+    },
+    select: { id: true, name: true },
+  });
+
+  return NextResponse.json(workout, { status: 201 });
+}
