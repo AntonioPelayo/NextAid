@@ -5,7 +5,10 @@ import { formatDistance, formatDuration, formatOffset } from "@/lib/format";
 import LogEntryForm from "@/components/LogEntryForm";
 import RouteMap from "@/components/RouteMapClient";
 
-type LogEntryWithItem = LogEntry & { item: NutritionItem };
+type LogEntryWithItem = LogEntry & {
+  item: NutritionItem;
+  container: NutritionItem | null;
+};
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +24,7 @@ export default async function WorkoutDetailPage({
       where: { id },
       include: {
         logEntries: {
-          include: { item: true },
+          include: { item: true, container: true },
           orderBy: { createdAt: "desc" },
         },
       },
@@ -65,13 +68,19 @@ export default async function WorkoutDetailPage({
                   className="rounded-md border border-black/10 dark:border-white/10 px-3 py-2 text-sm"
                 >
                   <div className="flex items-center justify-between">
-                    <span className="font-medium">{entry.item.name}</span>
+                    <span className="font-medium">
+                      {entry.quantity !== 1 ? `${entry.quantity}× ` : ""}
+                      {entry.item.name}
+                      {entry.container ? ` (${entry.container.name})` : ""}
+                    </span>
                     <span className="text-black/50 dark:text-white/50">
                       {entry.rating ? `${entry.rating}/5` : "—"}
                     </span>
                   </div>
                   <div className="text-black/50 dark:text-white/50">
                     {formatOffset(entry.timeOffsetSec, entry.distanceOffsetM)}
+                    {entry.item.calories != null &&
+                      ` · ${Math.round(entry.item.calories * entry.quantity)} cal`}
                   </div>
                   {entry.notes && <p className="mt-1">{entry.notes}</p>}
                 </li>

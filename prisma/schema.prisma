@@ -31,25 +31,37 @@ enum NutritionCategory {
 }
 
 model NutritionItem {
-  id         String            @id @default(cuid())
-  category   NutritionCategory
-  subtype    String // e.g. gel, bar, chew, drink_mix, water, bottle, flask, bladder
-  name       String
-  brand      String?
-  notes      String?
-  createdAt  DateTime          @default(now())
-  logEntries LogEntry[]
+  id              String            @id @default(cuid())
+  category        NutritionCategory
+  subtype         String // e.g. gel, bar, chew, drink_mix, water, bottle, flask, bladder
+  name            String
+  brand           String?
+  servingSize     Float? // e.g. 1, 500, 0.5
+  servingUnit     String? // e.g. scoop, bar, packet, gel, ml, g, oz
+  calories        Int?
+  carbsG          Float?
+  proteinG        Float?
+  fatG            Float?
+  sodiumMg        Float?
+  caffeineMg      Float?
+  notes           String?
+  createdAt       DateTime          @default(now())
+  logEntries      LogEntry[]        @relation("LogEntryItem")
+  containedInLogs LogEntry[]        @relation("LogEntryContainer")
 }
 
 model LogEntry {
-  id                 String        @id @default(cuid())
-  workout            Workout       @relation(fields: [workoutId], references: [id], onDelete: Cascade)
-  workoutId          String
-  item               NutritionItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
-  itemId             String
-  timeOffsetSec       Int?
-  distanceOffsetM     Float?
-  rating             Int? // 1-5, how it went
-  notes              String?
-  createdAt          DateTime      @default(now())
+  id              String        @id @default(cuid())
+  workout         Workout       @relation(fields: [workoutId], references: [id], onDelete: Cascade)
+  workoutId       String
+  item            NutritionItem @relation("LogEntryItem", fields: [itemId], references: [id], onDelete: Cascade)
+  itemId          String
+  container       NutritionItem? @relation("LogEntryContainer", fields: [containerId], references: [id], onDelete: SetNull)
+  containerId     String?
+  quantity        Float         @default(1) // multiple of the item's serving size, e.g. 0.5 for half a bar
+  timeOffsetSec   Int?
+  distanceOffsetM Float?
+  rating          Int? // 1-5, how it went
+  notes           String?
+  createdAt       DateTime      @default(now())
 }

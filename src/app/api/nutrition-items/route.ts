@@ -7,6 +7,14 @@ const createSchema = z.object({
   subtype: z.string().min(1),
   name: z.string().min(1),
   brand: z.string().optional(),
+  servingSize: z.number().positive().optional(),
+  servingUnit: z.string().optional(),
+  calories: z.number().int().nonnegative().optional(),
+  carbsG: z.number().nonnegative().optional(),
+  proteinG: z.number().nonnegative().optional(),
+  fatG: z.number().nonnegative().optional(),
+  sodiumMg: z.number().nonnegative().optional(),
+  caffeineMg: z.number().nonnegative().optional(),
   notes: z.string().optional(),
 });
 
