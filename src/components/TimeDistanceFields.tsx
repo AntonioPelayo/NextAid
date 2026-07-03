@@ -94,6 +94,28 @@ export default function TimeDistanceFields({
     if (clamped.distance !== distance) onDistanceChange(clamped.distance);
   }
 
+  // Derives the empty side of time/distance from the other using the
+  // workout's average pace, so entering just one is enough.
+  function handleTimeBlur() {
+    clamp();
+    if (distance || workoutDurationSec <= 0 || workoutDistanceM <= 0) return;
+    const timeSec = toTimeOffsetSec({ hours, minutes, seconds });
+    if (timeSec == null) return;
+    const derivedDistanceM = (timeSec / workoutDurationSec) * workoutDistanceM;
+    onDistanceChange((derivedDistanceM / 1609.344).toFixed(2));
+  }
+
+  function handleDistanceBlur() {
+    clamp();
+    if (hours || minutes || seconds || !distance) return;
+    if (workoutDurationSec <= 0 || workoutDistanceM <= 0) return;
+    const distanceM = parseFloat(distance) * 1609.344;
+    const derivedSec = (distanceM / workoutDistanceM) * workoutDurationSec;
+    onHoursChange(String(Math.floor(derivedSec / 3600)));
+    onMinutesChange(String(Math.floor((derivedSec % 3600) / 60)));
+    onSecondsChange(String(Math.floor(derivedSec % 60)));
+  }
+
   function jumpToEnd() {
     const end = endOfRouteValues(workoutDurationSec, workoutDistanceM);
     onHoursChange(end.hours);
@@ -112,7 +134,7 @@ export default function TimeDistanceFields({
             min={0}
             value={hours}
             onChange={(e) => onHoursChange(e.target.value)}
-            onBlur={clamp}
+            onBlur={handleTimeBlur}
             className={inputClass}
           />
         </div>
@@ -124,7 +146,7 @@ export default function TimeDistanceFields({
             max={59}
             value={minutes}
             onChange={(e) => onMinutesChange(e.target.value)}
-            onBlur={clamp}
+            onBlur={handleTimeBlur}
             className={inputClass}
           />
         </div>
@@ -136,7 +158,7 @@ export default function TimeDistanceFields({
             max={59}
             value={seconds}
             onChange={(e) => onSecondsChange(e.target.value)}
-            onBlur={clamp}
+            onBlur={handleTimeBlur}
             className={inputClass}
           />
         </div>
@@ -151,7 +173,7 @@ export default function TimeDistanceFields({
               const v = e.target.value;
               if (/^[0-9]*\.?[0-9]*$/.test(v)) onDistanceChange(v);
             }}
-            onBlur={clamp}
+            onBlur={handleDistanceBlur}
             className={inputClass}
           />
         </div>

@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { formatDistance, formatDuration } from "@/lib/format";
 import { buildCumulativeDistances, resolveEventPlacement, type RoutePoint } from "@/lib/routeGeo";
+import { computeFuelingSummary } from "@/lib/fuelingMath";
 import type { NutritionMarker } from "@/components/RouteMap";
 import LogEntryForm from "@/components/LogEntryForm";
 import LogEntriesList from "@/components/LogEntriesList";
@@ -9,6 +10,8 @@ import ContainerInstancesSection from "@/components/ContainerInstancesSection";
 import RouteMap from "@/components/RouteMapClient";
 import ElevationProfile from "@/components/ElevationProfile";
 import WorkoutNameEditor from "@/components/WorkoutNameEditor";
+import FuelingSummary from "@/components/FuelingSummary";
+import FuelingTimeline from "@/components/FuelingTimeline";
 
 export const dynamic = "force-dynamic";
 
@@ -114,6 +117,13 @@ export default async function WorkoutDetailPage({
     ? routePoints.map((p, i) => ({ distanceM: distances[i], ele: p.ele ?? 0 }))
     : [];
 
+  const fueling = computeFuelingSummary(
+    workout.logEntries,
+    workout.containerInstances,
+    workout.durationSec,
+    workout.distanceM
+  );
+
   return (
     <div className="flex flex-col gap-6">
       <div>
@@ -127,6 +137,19 @@ export default async function WorkoutDetailPage({
       <RouteMap points={points} markers={nutritionMarkers} />
 
       <ElevationProfile series={elevationSeries} markers={nutritionMarkers} />
+
+      <div>
+        <h2 className="text-lg font-medium mb-3">Fueling</h2>
+        <div className="flex flex-col gap-3">
+          <FuelingSummary totals={fueling.totals} perHour={fueling.perHour} perMile={fueling.perMile} />
+          <FuelingTimeline
+            cumulative={fueling.cumulative}
+            totals={fueling.totals}
+            workoutDurationSec={workout.durationSec}
+            workoutDistanceM={workout.distanceM}
+          />
+        </div>
+      </div>
 
       <div className="grid gap-8 md:grid-cols-2">
         <div>

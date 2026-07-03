@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { Pencil } from "lucide-react";
 import {
   computeContainerState,
   computeSolidInventoryState,
@@ -110,6 +111,7 @@ function LiquidEventForm({
   currentVolumeMl,
   workoutDurationSec,
   workoutDistanceM,
+  event,
   onDone,
 }: {
   instanceId: string;
@@ -118,16 +120,26 @@ function LiquidEventForm({
   currentVolumeMl: number;
   workoutDurationSec: number;
   workoutDistanceM: number;
+  event?: ContainerEventInput & { notes: string | null };
   onDone: () => void;
 }) {
   const router = useRouter();
-  const [itemId, setItemId] = useState(hydrationItems[0]?.id ?? "");
-  const [quantity, setQuantity] = useState("1");
-  const [volumeMl, setVolumeMl] = useState("");
-  const [hours, setHours] = useState("");
-  const [minutes, setMinutes] = useState("");
-  const [seconds, setSeconds] = useState("");
-  const [distance, setDistance] = useState("");
+  const isEditing = Boolean(event);
+  const initialDistance =
+    event?.distanceOffsetM != null ? (event.distanceOffsetM / 1609.344).toFixed(2) : "";
+  const [itemId, setItemId] = useState(event?.itemId ?? hydrationItems[0]?.id ?? "");
+  const [quantity, setQuantity] = useState(event?.quantity?.toString() ?? "1");
+  const [volumeMl, setVolumeMl] = useState(event?.volumeMl?.toString() ?? "");
+  const [hours, setHours] = useState(
+    event?.timeOffsetSec != null ? String(Math.floor(event.timeOffsetSec / 3600)) : ""
+  );
+  const [minutes, setMinutes] = useState(
+    event?.timeOffsetSec != null ? String(Math.floor((event.timeOffsetSec % 3600) / 60)) : ""
+  );
+  const [seconds, setSeconds] = useState(
+    event?.timeOffsetSec != null ? String(Math.floor(event.timeOffsetSec % 60)) : ""
+  );
+  const [distance, setDistance] = useState(initialDistance);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -149,38 +161,43 @@ function LiquidEventForm({
     const distanceOffsetM = toDistanceOffsetM(clamped.distance);
 
     try {
-      const res = await fetch("/api/container-events", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(
-          type === "FILL"
-            ? {
-                instanceId,
-                type,
-                itemId,
-                quantity: parseFloat(quantity || "0"),
-                volumeMl: parseFloat(volumeMl || "0"),
-                timeOffsetSec,
-                distanceOffsetM,
-              }
-            : {
-                instanceId,
-                type,
-                volumeMl: parseFloat(volumeMl || "0"),
-                timeOffsetSec,
-                distanceOffsetM,
-              }
-        ),
-      });
+      const res = await fetch(
+        isEditing ? `/api/container-events/${event!.id}` : "/api/container-events",
+        {
+          method: isEditing ? "PATCH" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(
+            type === "FILL"
+              ? {
+                  instanceId: isEditing ? undefined : instanceId,
+                  type: isEditing ? undefined : type,
+                  itemId,
+                  quantity: parseFloat(quantity || "0"),
+                  volumeMl: parseFloat(volumeMl || "0"),
+                  timeOffsetSec,
+                  distanceOffsetM,
+                }
+              : {
+                  instanceId: isEditing ? undefined : instanceId,
+                  type: isEditing ? undefined : type,
+                  volumeMl: parseFloat(volumeMl || "0"),
+                  timeOffsetSec,
+                  distanceOffsetM,
+                }
+          ),
+        }
+      );
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         throw new Error(typeof body.error === "string" ? body.error : body.error ? JSON.stringify(body.error) : "Failed to save event");
       }
-      setVolumeMl("");
-      setHours("");
-      setMinutes("");
-      setSeconds("");
-      setDistance("");
+      if (!isEditing) {
+        setVolumeMl("");
+        setHours("");
+        setMinutes("");
+        setSeconds("");
+        setDistance("");
+      }
       onDone();
       router.refresh();
     } catch (err) {
@@ -272,7 +289,13 @@ function LiquidEventForm({
           disabled={submitting}
           className="self-start rounded-md bg-foreground text-background px-3 py-1.5 text-sm font-medium disabled:opacity-50"
         >
-          {submitting ? "Saving…" : type === "FILL" ? "Log fill" : "Log drink"}
+          {submitting
+            ? "Saving…"
+            : isEditing
+            ? "Save changes"
+            : type === "FILL"
+            ? "Log fill"
+            : "Log drink"}
         </button>
         <button
           type="button"
@@ -293,6 +316,7 @@ function SolidEventForm({
   type,
   workoutDurationSec,
   workoutDistanceM,
+  event,
   onDone,
 }: {
   instanceId: string;
@@ -301,17 +325,27 @@ function SolidEventForm({
   type: "FILL" | "EAT";
   workoutDurationSec: number;
   workoutDistanceM: number;
+  event?: ContainerEventInput & { notes: string | null };
   onDone: () => void;
 }) {
   const router = useRouter();
+  const isEditing = Boolean(event);
   const options = type === "FILL" ? packableItems : packedItems;
   const defaultItemId = type === "FILL" ? packableItems[0]?.id : packedItems[0]?.itemId;
-  const [itemId, setItemId] = useState(defaultItemId ?? "");
-  const [quantity, setQuantity] = useState("1");
-  const [hours, setHours] = useState("");
-  const [minutes, setMinutes] = useState("");
-  const [seconds, setSeconds] = useState("");
-  const [distance, setDistance] = useState("");
+  const initialDistance =
+    event?.distanceOffsetM != null ? (event.distanceOffsetM / 1609.344).toFixed(2) : "";
+  const [itemId, setItemId] = useState(event?.itemId ?? defaultItemId ?? "");
+  const [quantity, setQuantity] = useState(event?.quantity?.toString() ?? "1");
+  const [hours, setHours] = useState(
+    event?.timeOffsetSec != null ? String(Math.floor(event.timeOffsetSec / 3600)) : ""
+  );
+  const [minutes, setMinutes] = useState(
+    event?.timeOffsetSec != null ? String(Math.floor((event.timeOffsetSec % 3600) / 60)) : ""
+  );
+  const [seconds, setSeconds] = useState(
+    event?.timeOffsetSec != null ? String(Math.floor(event.timeOffsetSec % 60)) : ""
+  );
+  const [distance, setDistance] = useState(initialDistance);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -319,7 +353,7 @@ function SolidEventForm({
     "mt-1 block w-full rounded-md border border-black/15 dark:border-white/20 bg-transparent px-2 py-1.5 text-sm";
   const labelClass = "text-xs font-medium text-black/60 dark:text-white/60";
 
-  if (options.length === 0) {
+  if (!isEditing && options.length === 0) {
     return (
       <p className="text-sm text-black/50 dark:text-white/50">
         {type === "FILL"
@@ -346,27 +380,32 @@ function SolidEventForm({
     const distanceOffsetM = toDistanceOffsetM(clamped.distance);
 
     try {
-      const res = await fetch("/api/container-events", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          instanceId,
-          type,
-          itemId,
-          quantity: parseFloat(quantity || "0"),
-          timeOffsetSec,
-          distanceOffsetM,
-        }),
-      });
+      const res = await fetch(
+        isEditing ? `/api/container-events/${event!.id}` : "/api/container-events",
+        {
+          method: isEditing ? "PATCH" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            instanceId: isEditing ? undefined : instanceId,
+            type: isEditing ? undefined : type,
+            itemId: isEditing ? undefined : itemId,
+            quantity: parseFloat(quantity || "0"),
+            timeOffsetSec,
+            distanceOffsetM,
+          }),
+        }
+      );
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         throw new Error(typeof body.error === "string" ? body.error : body.error ? JSON.stringify(body.error) : "Failed to save event");
       }
-      setQuantity("1");
-      setHours("");
-      setMinutes("");
-      setSeconds("");
-      setDistance("");
+      if (!isEditing) {
+        setQuantity("1");
+        setHours("");
+        setMinutes("");
+        setSeconds("");
+        setDistance("");
+      }
       onDone();
       router.refresh();
     } catch (err) {
@@ -384,23 +423,27 @@ function SolidEventForm({
       <div className="grid grid-cols-2 gap-2">
         <div>
           <label className={labelClass}>{type === "FILL" ? "Item packed" : "Item eaten"}</label>
-          <select
-            value={itemId}
-            onChange={(e) => setItemId(e.target.value)}
-            className={inputClass}
-          >
-            {type === "FILL"
-              ? packableItems.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                  </option>
-                ))
-              : packedItems.map((item) => (
-                  <option key={item.itemId} value={item.itemId}>
-                    {item.name} ({item.remaining} left)
-                  </option>
-                ))}
-          </select>
+          {isEditing ? (
+            <p className={`${inputClass} border-none px-0`}>{event?.item?.name ?? "item"}</p>
+          ) : (
+            <select
+              value={itemId}
+              onChange={(e) => setItemId(e.target.value)}
+              className={inputClass}
+            >
+              {type === "FILL"
+                ? packableItems.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name}
+                    </option>
+                  ))
+                : packedItems.map((item) => (
+                    <option key={item.itemId} value={item.itemId}>
+                      {item.name} ({item.remaining} left)
+                    </option>
+                  ))}
+            </select>
+          )}
         </div>
         <div>
           <label className={labelClass}>Quantity</label>
@@ -447,7 +490,13 @@ function SolidEventForm({
           disabled={submitting}
           className="self-start rounded-md bg-foreground text-background px-3 py-1.5 text-sm font-medium disabled:opacity-50"
         >
-          {submitting ? "Saving…" : type === "FILL" ? "Log pack" : "Log eat"}
+          {submitting
+            ? "Saving…"
+            : isEditing
+            ? "Save changes"
+            : type === "FILL"
+            ? "Log pack"
+            : "Log eat"}
         </button>
         <button
           type="button"
@@ -474,6 +523,7 @@ function LiquidContainerCard({
 }) {
   const router = useRouter();
   const [addingType, setAddingType] = useState<"FILL" | "DRINK" | null>(null);
+  const [editingEventId, setEditingEventId] = useState<string | null>(null);
 
   const state = computeContainerState(instance.events);
   const capacityMl = instance.container.servingSize ?? null;
@@ -532,25 +582,50 @@ function LiquidContainerCard({
 
       {sortedEvents.length > 0 && (
         <ul className="flex flex-col gap-1 text-sm">
-          {sortedEvents.map((event) => (
-            <li
-              key={event.id}
-              className="flex items-center justify-between text-black/70 dark:text-white/70"
-            >
-              <span>
-                {event.type === "FILL" ? "Filled" : "Drank"} {formatVolume(event.volumeMl ?? 0)}
-                {event.type === "FILL" && event.item ? ` with ${event.quantity}× ${event.item.name}` : ""}
-                {" · "}
-                {formatOffset(event.timeOffsetSec, event.distanceOffsetM)}
-              </span>
-              <button
-                onClick={() => handleDeleteEvent(event.id)}
-                className="text-xs text-red-600 hover:underline ml-2"
+          {sortedEvents.map((event) =>
+            editingEventId === event.id ? (
+              <li key={event.id}>
+                <LiquidEventForm
+                  instanceId={instance.id}
+                  hydrationItems={hydrationItems}
+                  type={event.type === "FILL" ? "FILL" : "DRINK"}
+                  currentVolumeMl={state.currentVolumeMl}
+                  workoutDurationSec={workoutDurationSec}
+                  workoutDistanceM={workoutDistanceM}
+                  event={event}
+                  onDone={() => setEditingEventId(null)}
+                />
+              </li>
+            ) : (
+              <li
+                key={event.id}
+                className="flex items-center justify-between text-black/70 dark:text-white/70"
               >
-                Remove
-              </button>
-            </li>
-          ))}
+                <span>
+                  {event.type === "FILL" ? "Filled" : "Drank"} {formatVolume(event.volumeMl ?? 0)}
+                  {event.type === "FILL" && event.item ? ` with ${event.quantity}× ${event.item.name}` : ""}
+                  {" · "}
+                  {formatOffset(event.timeOffsetSec, event.distanceOffsetM)}
+                </span>
+                <span className="flex items-center gap-2 shrink-0 ml-2">
+                  <button
+                    onClick={() => setEditingEventId(event.id)}
+                    aria-label="Edit"
+                    title="Edit"
+                    className="text-black/50 dark:text-white/50 hover:text-foreground"
+                  >
+                    <Pencil size={14} />
+                  </button>
+                  <button
+                    onClick={() => handleDeleteEvent(event.id)}
+                    className="text-xs text-red-600 hover:underline"
+                  >
+                    Remove
+                  </button>
+                </span>
+              </li>
+            )
+          )}
         </ul>
       )}
     </>
@@ -570,6 +645,7 @@ function SolidContainerCard({
 }) {
   const router = useRouter();
   const [addingType, setAddingType] = useState<"FILL" | "EAT" | null>(null);
+  const [editingEventId, setEditingEventId] = useState<string | null>(null);
 
   const state = computeSolidInventoryState(instance.events);
 
@@ -636,25 +712,50 @@ function SolidContainerCard({
 
       {sortedEvents.length > 0 && (
         <ul className="flex flex-col gap-1 text-sm">
-          {sortedEvents.map((event) => (
-            <li
-              key={event.id}
-              className="flex items-center justify-between text-black/70 dark:text-white/70"
-            >
-              <span>
-                {event.type === "FILL" ? "Packed" : "Ate"} {event.quantity}×{" "}
-                {event.item?.name ?? "item"}
-                {" · "}
-                {formatOffset(event.timeOffsetSec, event.distanceOffsetM)}
-              </span>
-              <button
-                onClick={() => handleDeleteEvent(event.id)}
-                className="text-xs text-red-600 hover:underline ml-2"
+          {sortedEvents.map((event) =>
+            editingEventId === event.id ? (
+              <li key={event.id}>
+                <SolidEventForm
+                  instanceId={instance.id}
+                  packableItems={packableItems}
+                  packedItems={packedItems}
+                  type={event.type === "FILL" ? "FILL" : "EAT"}
+                  workoutDurationSec={workoutDurationSec}
+                  workoutDistanceM={workoutDistanceM}
+                  event={event}
+                  onDone={() => setEditingEventId(null)}
+                />
+              </li>
+            ) : (
+              <li
+                key={event.id}
+                className="flex items-center justify-between text-black/70 dark:text-white/70"
               >
-                Remove
-              </button>
-            </li>
-          ))}
+                <span>
+                  {event.type === "FILL" ? "Packed" : "Ate"} {event.quantity}×{" "}
+                  {event.item?.name ?? "item"}
+                  {" · "}
+                  {formatOffset(event.timeOffsetSec, event.distanceOffsetM)}
+                </span>
+                <span className="flex items-center gap-2 shrink-0 ml-2">
+                  <button
+                    onClick={() => setEditingEventId(event.id)}
+                    aria-label="Edit"
+                    title="Edit"
+                    className="text-black/50 dark:text-white/50 hover:text-foreground"
+                  >
+                    <Pencil size={14} />
+                  </button>
+                  <button
+                    onClick={() => handleDeleteEvent(event.id)}
+                    className="text-xs text-red-600 hover:underline"
+                  >
+                    Remove
+                  </button>
+                </span>
+              </li>
+            )
+          )}
         </ul>
       )}
     </>
