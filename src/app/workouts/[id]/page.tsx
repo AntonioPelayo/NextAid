@@ -1,10 +1,13 @@
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { formatDistance, formatDuration } from "@/lib/format";
+import { buildCumulativeDistances, resolveEventPlacement, type RoutePoint } from "@/lib/routeGeo";
+import type { NutritionMarker } from "@/components/RouteMap";
 import LogEntryForm from "@/components/LogEntryForm";
 import LogEntriesList from "@/components/LogEntriesList";
 import ContainerInstancesSection from "@/components/ContainerInstancesSection";
 import RouteMap from "@/components/RouteMapClient";
+import ElevationProfile from "@/components/ElevationProfile";
 import WorkoutNameEditor from "@/components/WorkoutNameEditor";
 
 export const dynamic = "force-dynamic";
@@ -38,10 +41,78 @@ export default async function WorkoutDetailPage({
 
   if (!workout) notFound();
 
-  const points: { lat: number; lon: number }[] = JSON.parse(workout.points);
+  const routePoints: RoutePoint[] = JSON.parse(workout.points);
+  const points = routePoints.map((p) => ({ lat: p.lat, lon: p.lon }));
   const containerItems = items.filter((i) => i.category === "CONTAINER");
   const hydrationItems = items.filter((i) => i.category === "HYDRATION");
   const packableItems = items.filter((i) => i.category === "FOOD");
+
+  const distances = buildCumulativeDistances(routePoints);
+  const nutritionMarkers: NutritionMarker[] = [];
+
+  for (const entry of workout.logEntries) {
+    const placement = resolveEventPlacement(routePoints, distances, {
+      distanceOffsetM: entry.distanceOffsetM,
+      timeOffsetSec: entry.timeOffsetSec,
+    });
+    if (!placement) continue;
+    nutritionMarkers.push({
+      id: `log-${entry.id}`,
+      lat: placement.lat,
+      lon: placement.lon,
+      distanceM: placement.distanceM,
+      category: entry.item.category === "FOOD" ? "FOOD" : "HYDRATION",
+      subtype: entry.item.subtype,
+      label: `${entry.quantity !== 1 ? `${entry.quantity}× ` : ""}${entry.item.name}`,
+    });
+  }
+
+  for (const instance of workout.containerInstances) {
+    for (const event of instance.events) {
+      const placement = resolveEventPlacement(routePoints, distances, {
+        distanceOffsetM: event.distanceOffsetM,
+        timeOffsetSec: event.timeOffsetSec,
+      });
+      if (!placement) continue;
+
+      if (event.type === "FILL" && instance.container.carryMode === "LIQUID" && event.item) {
+        nutritionMarkers.push({
+          id: `event-${event.id}`,
+          lat: placement.lat,
+          lon: placement.lon,
+          distanceM: placement.distanceM,
+          category: "HYDRATION",
+          subtype: event.item.subtype,
+          label: `Filled ${instance.container.name} with ${event.quantity}× ${event.item.name}`,
+        });
+      } else if (event.type === "DRINK") {
+        nutritionMarkers.push({
+          id: `event-${event.id}`,
+          lat: placement.lat,
+          lon: placement.lon,
+          distanceM: placement.distanceM,
+          category: "HYDRATION",
+          subtype: "other",
+          label: `Drank ${Math.round(event.volumeMl ?? 0)}ml from ${instance.container.name}`,
+        });
+      } else if (event.type === "EAT") {
+        nutritionMarkers.push({
+          id: `event-${event.id}`,
+          lat: placement.lat,
+          lon: placement.lon,
+          distanceM: placement.distanceM,
+          category: "FOOD",
+          subtype: event.item?.subtype ?? "other",
+          label: `Ate ${event.quantity}× ${event.item?.name ?? "item"}`,
+        });
+      }
+    }
+  }
+
+  const hasElevation = routePoints.some((p) => p.ele != null);
+  const elevationSeries = hasElevation
+    ? routePoints.map((p, i) => ({ distanceM: distances[i], ele: p.ele ?? 0 }))
+    : [];
 
   return (
     <div className="flex flex-col gap-6">
@@ -53,7 +124,9 @@ export default async function WorkoutDetailPage({
         </p>
       </div>
 
-      <RouteMap points={points} />
+      <RouteMap points={points} markers={nutritionMarkers} />
+
+      <ElevationProfile series={elevationSeries} markers={nutritionMarkers} />
 
       <div className="grid gap-8 md:grid-cols-2">
         <div>

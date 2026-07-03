@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { Pencil } from "lucide-react";
 
 export default function WorkoutNameEditor({
   workoutId,
@@ -71,7 +72,7 @@ export default function WorkoutNameEditor({
         title="Edit name"
         className="text-black/50 dark:text-white/50 hover:text-foreground"
       >
-        ✏️
+        <Pencil size={16} />
       </button>
     </div>
   );

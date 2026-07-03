@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { Pencil } from "lucide-react";
 
 type Category = "FOOD" | "HYDRATION" | "CONTAINER";
 type CarryMode = "LIQUID" | "SOLID";
@@ -361,7 +362,7 @@ function ItemRow({ item }: { item: NutritionItem }) {
           title="Edit"
           className="text-black/50 dark:text-white/50 hover:text-foreground"
         >
-          ✏️
+          <Pencil size={14} />
         </button>
         <button
           onClick={handleDelete}

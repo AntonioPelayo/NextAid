@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { Pencil } from "lucide-react";
 import { formatOffset } from "@/lib/format";
 import LogEntryForm from "@/components/LogEntryForm";
 
@@ -84,7 +85,7 @@ function LogEntryRow({
             title="Edit"
             className="text-black/50 dark:text-white/50 hover:text-foreground"
           >
-            ✏️
+            <Pencil size={14} />
           </button>
           <button
             onClick={handleDelete}
