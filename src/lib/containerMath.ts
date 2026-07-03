@@ -1,0 +1,287 @@
+type ContainerEventItem = {
+  id?: string;
+  name?: string;
+  calories: number | null;
+  carbsG: number | null;
+  proteinG: number | null;
+  fatG: number | null;
+  sodiumMg: number | null;
+  caffeineMg: number | null;
+};
+
+export type ContainerEventInput = {
+  id: string;
+  type: "FILL" | "DRINK" | "EAT";
+  itemId?: string | null;
+  quantity: number | null;
+  volumeMl: number | null;
+  timeOffsetSec: number | null;
+  distanceOffsetM: number | null;
+  createdAt: string | Date;
+  item: ContainerEventItem | null;
+};
+
+export type Concentration = {
+  caloriesPerMl: number;
+  carbsGPerMl: number;
+  proteinGPerMl: number;
+  fatGPerMl: number;
+  sodiumMgPerMl: number;
+  caffeineMgPerMl: number;
+};
+
+export type DrinkConsumption = {
+  eventId: string;
+  volumeMl: number;
+  calories: number;
+  carbsG: number;
+  proteinG: number;
+  fatG: number;
+  sodiumMg: number;
+  caffeineMg: number;
+};
+
+export type ContainerState = {
+  currentVolumeMl: number;
+  totalFilledMl: number;
+  totalDrunkMl: number;
+  drinkConsumption: DrinkConsumption[];
+  totals: Omit<DrinkConsumption, "eventId" | "volumeMl">;
+};
+
+export class InsufficientQuantityError extends Error {
+  constructor(public available: number, public requested: number) {
+    super(`Not enough available: requested ${requested}, only ${available} left`);
+    this.name = "InsufficientQuantityError";
+  }
+}
+
+function eventTimeKey(e: ContainerEventInput): number {
+  if (e.timeOffsetSec != null) return e.timeOffsetSec;
+  return new Date(e.createdAt).getTime() / 1000;
+}
+
+function concentrationOf(fill: ContainerEventInput): Concentration {
+  const servings = fill.quantity ?? 0;
+  const item = fill.item;
+  const fillVolumeMl = fill.volumeMl ?? 0;
+  const scale = fillVolumeMl > 0 ? servings / fillVolumeMl : 0;
+
+  return {
+    caloriesPerMl: (item?.calories ?? 0) * scale,
+    carbsGPerMl: (item?.carbsG ?? 0) * scale,
+    proteinGPerMl: (item?.proteinG ?? 0) * scale,
+    fatGPerMl: (item?.fatG ?? 0) * scale,
+    sodiumMgPerMl: (item?.sodiumMg ?? 0) * scale,
+    caffeineMgPerMl: (item?.caffeineMg ?? 0) * scale,
+  };
+}
+
+const ZERO_CONCENTRATION: Concentration = {
+  caloriesPerMl: 0,
+  carbsGPerMl: 0,
+  proteinGPerMl: 0,
+  fatGPerMl: 0,
+  sodiumMgPerMl: 0,
+  caffeineMgPerMl: 0,
+};
+
+function blend(
+  base: Concentration,
+  baseVolumeMl: number,
+  added: Concentration,
+  addedVolumeMl: number
+): Concentration {
+  const totalVolumeMl = baseVolumeMl + addedVolumeMl;
+  if (totalVolumeMl <= 0) return ZERO_CONCENTRATION;
+
+  const mix = <K extends keyof Concentration>(key: K): number =>
+    (base[key] * baseVolumeMl + added[key] * addedVolumeMl) / totalVolumeMl;
+
+  return {
+    caloriesPerMl: mix("caloriesPerMl"),
+    carbsGPerMl: mix("carbsGPerMl"),
+    proteinGPerMl: mix("proteinGPerMl"),
+    fatGPerMl: mix("fatGPerMl"),
+    sodiumMgPerMl: mix("sodiumMgPerMl"),
+    caffeineMgPerMl: mix("caffeineMgPerMl"),
+  };
+}
+
+/**
+ * Derives running volume and consumed macros for a LIQUID container instance
+ * from its ordered fill/drink events. Concentration is tracked as a volume-
+ * weighted blend across fills, so topping off a partially-full container with
+ * plain water correctly dilutes (rather than discards) whatever's left in it.
+ */
+export function computeContainerState(
+  events: ContainerEventInput[],
+  options?: { strict?: boolean }
+): ContainerState {
+  const sorted = [...events]
+    .filter((e) => e.type === "FILL" || e.type === "DRINK")
+    .sort((a, b) => eventTimeKey(a) - eventTimeKey(b));
+
+  let currentVolumeMl = 0;
+  let totalFilledMl = 0;
+  let totalDrunkMl = 0;
+  let currentConcentration: Concentration = ZERO_CONCENTRATION;
+  const drinkConsumption: DrinkConsumption[] = [];
+
+  const totals = {
+    calories: 0,
+    carbsG: 0,
+    proteinG: 0,
+    fatG: 0,
+    sodiumMg: 0,
+    caffeineMg: 0,
+  };
+
+  for (const event of sorted) {
+    const eventVolumeMl = event.volumeMl ?? 0;
+    if (event.type === "FILL") {
+      currentConcentration = blend(
+        currentConcentration,
+        currentVolumeMl,
+        concentrationOf(event),
+        eventVolumeMl
+      );
+      currentVolumeMl += eventVolumeMl;
+      totalFilledMl += eventVolumeMl;
+    } else {
+      if (options?.strict && eventVolumeMl > currentVolumeMl) {
+        throw new InsufficientQuantityError(Math.max(currentVolumeMl, 0), eventVolumeMl);
+      }
+      const drinkVolume = Math.min(eventVolumeMl, Math.max(currentVolumeMl, 0));
+      currentVolumeMl -= drinkVolume;
+      totalDrunkMl += drinkVolume;
+
+      const c = currentConcentration;
+      const consumption: DrinkConsumption = {
+        eventId: event.id,
+        volumeMl: drinkVolume,
+        calories: c.caloriesPerMl * drinkVolume,
+        carbsG: c.carbsGPerMl * drinkVolume,
+        proteinG: c.proteinGPerMl * drinkVolume,
+        fatG: c.fatGPerMl * drinkVolume,
+        sodiumMg: c.sodiumMgPerMl * drinkVolume,
+        caffeineMg: c.caffeineMgPerMl * drinkVolume,
+      };
+      drinkConsumption.push(consumption);
+
+      totals.calories += consumption.calories;
+      totals.carbsG += consumption.carbsG;
+      totals.proteinG += consumption.proteinG;
+      totals.fatG += consumption.fatG;
+      totals.sodiumMg += consumption.sodiumMg;
+      totals.caffeineMg += consumption.caffeineMg;
+    }
+  }
+
+  return { currentVolumeMl, totalFilledMl, totalDrunkMl, drinkConsumption, totals };
+}
+
+export type SolidInventoryItem = {
+  itemId: string;
+  name: string;
+  packed: number;
+  eaten: number;
+  remaining: number;
+};
+
+export type SolidConsumption = {
+  eventId: string;
+  itemId: string;
+  name: string;
+  quantity: number;
+  calories: number;
+  carbsG: number;
+  proteinG: number;
+  fatG: number;
+  sodiumMg: number;
+  caffeineMg: number;
+};
+
+export type SolidInventoryState = {
+  perItem: SolidInventoryItem[];
+  eatConsumption: SolidConsumption[];
+  totals: Omit<SolidConsumption, "eventId" | "itemId" | "name" | "quantity">;
+};
+
+/**
+ * Derives packed/eaten/remaining counts and consumed macros for a SOLID
+ * container instance (e.g. a vest or belt) from its ordered pack/eat events.
+ * Each packed unit is a whole item, so no blending is needed — macros come
+ * directly from the eaten item's own per-serving values.
+ */
+export function computeSolidInventoryState(
+  events: ContainerEventInput[],
+  options?: { strict?: boolean }
+): SolidInventoryState {
+  const sorted = [...events]
+    .filter((e) => e.type === "FILL" || e.type === "EAT")
+    .sort((a, b) => eventTimeKey(a) - eventTimeKey(b));
+
+  const perItemMap = new Map<string, SolidInventoryItem>();
+  const eatConsumption: SolidConsumption[] = [];
+  const totals = {
+    calories: 0,
+    carbsG: 0,
+    proteinG: 0,
+    fatG: 0,
+    sodiumMg: 0,
+    caffeineMg: 0,
+  };
+
+  for (const event of sorted) {
+    const itemId = event.itemId ?? event.item?.id;
+    if (!itemId) continue;
+    const quantity = event.quantity ?? 0;
+
+    const entry = perItemMap.get(itemId) ?? {
+      itemId,
+      name: event.item?.name ?? "Unknown item",
+      packed: 0,
+      eaten: 0,
+      remaining: 0,
+    };
+
+    if (event.type === "FILL") {
+      entry.packed += quantity;
+    } else {
+      const remainingBefore = entry.packed - entry.eaten;
+      if (options?.strict && quantity > remainingBefore) {
+        throw new InsufficientQuantityError(Math.max(remainingBefore, 0), quantity);
+      }
+      const eatenQuantity = Math.min(quantity, Math.max(remainingBefore, 0));
+      entry.eaten += eatenQuantity;
+
+      const item = event.item;
+      const consumption: SolidConsumption = {
+        eventId: event.id,
+        itemId,
+        name: entry.name,
+        quantity: eatenQuantity,
+        calories: (item?.calories ?? 0) * eatenQuantity,
+        carbsG: (item?.carbsG ?? 0) * eatenQuantity,
+        proteinG: (item?.proteinG ?? 0) * eatenQuantity,
+        fatG: (item?.fatG ?? 0) * eatenQuantity,
+        sodiumMg: (item?.sodiumMg ?? 0) * eatenQuantity,
+        caffeineMg: (item?.caffeineMg ?? 0) * eatenQuantity,
+      };
+      eatConsumption.push(consumption);
+
+      totals.calories += consumption.calories;
+      totals.carbsG += consumption.carbsG;
+      totals.proteinG += consumption.proteinG;
+      totals.fatG += consumption.fatG;
+      totals.sodiumMg += consumption.sodiumMg;
+      totals.caffeineMg += consumption.caffeineMg;
+    }
+
+    entry.remaining = entry.packed - entry.eaten;
+    perItemMap.set(itemId, entry);
+  }
+
+  return { perItem: Array.from(perItemMap.values()), eatConsumption, totals };
+}

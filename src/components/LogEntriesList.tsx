@@ -32,10 +32,14 @@ type LogEntry = {
 
 function LogEntryRow({
   workoutId,
+  workoutDurationSec,
+  workoutDistanceM,
   items,
   entry,
 }: {
   workoutId: string;
+  workoutDurationSec: number;
+  workoutDistanceM: number;
   items: NutritionItem[];
   entry: LogEntry;
 }) {
@@ -52,6 +56,8 @@ function LogEntryRow({
       <li className="rounded-md border border-black/10 dark:border-white/10 p-3">
         <LogEntryForm
           workoutId={workoutId}
+          workoutDurationSec={workoutDurationSec}
+          workoutDistanceM={workoutDistanceM}
           items={items}
           entry={entry}
           onDone={() => setIsEditing(false)}
@@ -100,10 +106,14 @@ function LogEntryRow({
 
 export default function LogEntriesList({
   workoutId,
+  workoutDurationSec,
+  workoutDistanceM,
   items,
   entries,
 }: {
   workoutId: string;
+  workoutDurationSec: number;
+  workoutDistanceM: number;
   items: NutritionItem[];
   entries: LogEntry[];
 }) {
@@ -118,7 +128,14 @@ export default function LogEntriesList({
   return (
     <ul className="flex flex-col gap-2">
       {entries.map((entry) => (
-        <LogEntryRow key={entry.id} workoutId={workoutId} items={items} entry={entry} />
+        <LogEntryRow
+          key={entry.id}
+          workoutId={workoutId}
+          workoutDurationSec={workoutDurationSec}
+          workoutDistanceM={workoutDistanceM}
+          items={items}
+          entry={entry}
+        />
       ))}
     </ul>
   );

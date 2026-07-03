@@ -7,6 +7,7 @@ const createSchema = z.object({
   subtype: z.string().min(1),
   name: z.string().min(1),
   brand: z.string().optional(),
+  carryMode: z.enum(["LIQUID", "SOLID"]).optional(),
   servingSize: z.number().positive().optional(),
   servingUnit: z.string().optional(),
   calories: z.number().int().nonnegative().optional(),

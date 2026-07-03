@@ -7,6 +7,7 @@ const updateSchema = z.object({
   subtype: z.string().min(1),
   name: z.string().min(1),
   brand: z.string().optional().nullable(),
+  carryMode: z.enum(["LIQUID", "SOLID"]).optional().nullable(),
   servingSize: z.number().positive().optional().nullable(),
   servingUnit: z.string().optional().nullable(),
   calories: z.number().int().nonnegative().optional().nullable(),

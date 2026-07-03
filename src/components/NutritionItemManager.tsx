@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 type Category = "FOOD" | "HYDRATION" | "CONTAINER";
+type CarryMode = "LIQUID" | "SOLID";
 
 type NutritionItem = {
   id: string;
@@ -11,6 +12,7 @@ type NutritionItem = {
   subtype: string;
   name: string;
   brand: string | null;
+  carryMode: CarryMode | null;
   servingSize: number | null;
   servingUnit: string | null;
   calories: number | null;
@@ -25,8 +27,14 @@ type NutritionItem = {
 const SUBTYPES: Record<Category, string[]> = {
   FOOD: ["gel", "bar", "chew", "block", "real_food", "other"],
   HYDRATION: ["drink_mix", "electrolyte", "water", "other"],
-  CONTAINER: ["bottle", "flask", "bladder", "other"],
+  CONTAINER: ["bottle", "flask", "bladder", "vest", "belt", "other"],
 };
+
+const LIQUID_SUBTYPES = new Set(["bottle", "flask", "bladder"]);
+
+function defaultCarryModeFor(subtype: string): CarryMode {
+  return LIQUID_SUBTYPES.has(subtype) ? "LIQUID" : "SOLID";
+}
 
 const SERVING_UNIT_SUGGESTIONS: Record<Category, string[]> = {
   FOOD: ["bar", "gel", "packet", "chew", "piece"],
@@ -51,6 +59,9 @@ function ItemForm({
 }) {
   const router = useRouter();
   const [subtype, setSubtype] = useState(item?.subtype ?? SUBTYPES[category][0]);
+  const [carryMode, setCarryMode] = useState<CarryMode>(
+    item?.carryMode ?? defaultCarryModeFor(item?.subtype ?? SUBTYPES[category][0])
+  );
   const [brand, setBrand] = useState(item?.brand ?? "");
   const [name, setName] = useState(item?.name ?? "");
   const [servingSize, setServingSize] = useState(item?.servingSize?.toString() ?? "");
@@ -82,6 +93,7 @@ function ItemForm({
             subtype,
             name,
             brand: brand || undefined,
+            carryMode: category === "CONTAINER" ? carryMode : undefined,
             servingSize: servingSize ? parseFloat(servingSize) : undefined,
             servingUnit: servingUnit || undefined,
             calories: calories ? parseInt(calories, 10) : undefined,

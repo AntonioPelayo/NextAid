@@ -12,6 +12,10 @@ export function formatDuration(totalSec: number): string {
   return `${s}s`;
 }
 
+export function formatVolume(ml: number): string {
+  return `${Math.round(ml)} ml`;
+}
+
 export function formatOffset(timeOffsetSec: number | null, distanceOffsetM: number | null): string {
   const parts: string[] = [];
   if (timeOffsetSec != null) parts.push(formatDuration(timeOffsetSec));

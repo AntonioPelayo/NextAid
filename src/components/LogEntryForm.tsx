@@ -2,6 +2,11 @@
 
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
+import TimeDistanceFields, {
+  clampToWorkoutBounds,
+  toDistanceOffsetM,
+  toTimeOffsetSec,
+} from "@/components/TimeDistanceFields";
 
 type NutritionItem = {
   id: string;
@@ -31,11 +36,15 @@ const CATEGORY_LABEL: Record<NutritionItem["category"], string> = {
 
 export default function LogEntryForm({
   workoutId,
+  workoutDurationSec,
+  workoutDistanceM,
   items,
   entry,
   onDone,
 }: {
   workoutId: string;
+  workoutDurationSec: number;
+  workoutDistanceM: number;
   items: NutritionItem[];
   entry?: LogEntry;
   onDone?: () => void;
@@ -54,6 +63,7 @@ export default function LogEntryForm({
   const initialHours = entry?.timeOffsetSec != null ? Math.floor(entry.timeOffsetSec / 3600) : "";
   const initialMinutes =
     entry?.timeOffsetSec != null ? Math.floor((entry.timeOffsetSec % 3600) / 60) : "";
+  const initialSeconds = entry?.timeOffsetSec != null ? Math.floor(entry.timeOffsetSec % 60) : "";
   const initialDistance =
     entry?.distanceOffsetM != null ? (entry.distanceOffsetM / 1609.344).toFixed(2) : "";
 
@@ -62,6 +72,7 @@ export default function LogEntryForm({
   const [quantity, setQuantity] = useState(entry?.quantity?.toString() ?? "1");
   const [hours, setHours] = useState(initialHours === "" ? "" : String(initialHours));
   const [minutes, setMinutes] = useState(initialMinutes === "" ? "" : String(initialMinutes));
+  const [seconds, setSeconds] = useState(initialSeconds === "" ? "" : String(initialSeconds));
   const [distance, setDistance] = useState(initialDistance);
   const [rating, setRating] = useState(entry?.rating ?? 3);
   const [notes, setNotes] = useState(entry?.notes ?? "");
@@ -87,11 +98,13 @@ export default function LogEntryForm({
     setSubmitting(true);
     setError(null);
 
-    const timeOffsetSec =
-      hours || minutes
-        ? parseInt(hours || "0", 10) * 3600 + parseInt(minutes || "0", 10) * 60
-        : undefined;
-    const distanceOffsetM = distance ? parseFloat(distance) * 1609.344 : undefined;
+    const clamped = clampToWorkoutBounds(
+      { hours, minutes, seconds, distance },
+      workoutDurationSec,
+      workoutDistanceM
+    );
+    const timeOffsetSec = toTimeOffsetSec(clamped);
+    const distanceOffsetM = toDistanceOffsetM(clamped.distance);
 
     try {
       const res = await fetch(
@@ -123,6 +136,7 @@ export default function LogEntryForm({
         setContainerId("");
         setHours("");
         setMinutes("");
+        setSeconds("");
         setDistance("");
         setNotes("");
         setRating(3);
@@ -202,39 +216,18 @@ export default function LogEntryForm({
         )}
       </div>
 
-      <div className="grid grid-cols-3 gap-3">
-        <div>
-          <label className={labelClass}>Hours in</label>
-          <input
-            type="number"
-            min={0}
-            value={hours}
-            onChange={(e) => setHours(e.target.value)}
-            className={inputClass}
-          />
-        </div>
-        <div>
-          <label className={labelClass}>Minutes in</label>
-          <input
-            type="number"
-            min={0}
-            value={minutes}
-            onChange={(e) => setMinutes(e.target.value)}
-            className={inputClass}
-          />
-        </div>
-        <div>
-          <label className={labelClass}>Distance in (mi)</label>
-          <input
-            type="number"
-            min={0}
-            step="0.1"
-            value={distance}
-            onChange={(e) => setDistance(e.target.value)}
-            className={inputClass}
-          />
-        </div>
-      </div>
+      <TimeDistanceFields
+        workoutDurationSec={workoutDurationSec}
+        workoutDistanceM={workoutDistanceM}
+        hours={hours}
+        minutes={minutes}
+        seconds={seconds}
+        distance={distance}
+        onHoursChange={setHours}
+        onMinutesChange={setMinutes}
+        onSecondsChange={setSeconds}
+        onDistanceChange={setDistance}
+      />
 
       <div>
         <label className={labelClass}>How&apos;d it go? ({rating}/5)</label>

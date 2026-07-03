@@ -13,15 +13,16 @@ datasource db {
 }
 
 model Workout {
-  id          String      @id @default(cuid())
-  name        String
-  sourceType  String      @default("gpx")
-  points      String // JSON-encoded array of {lat, lon, ele, time}
-  distanceM   Float
-  durationSec Int
-  startedAt   DateTime?
-  uploadedAt  DateTime    @default(now())
-  logEntries  LogEntry[]
+  id                 String              @id @default(cuid())
+  name               String
+  sourceType         String              @default("gpx")
+  points             String // JSON-encoded array of {lat, lon, ele, time}
+  distanceM          Float
+  durationSec        Int
+  startedAt          DateTime?
+  uploadedAt         DateTime            @default(now())
+  logEntries         LogEntry[]
+  containerInstances ContainerInstance[]
 }
 
 enum NutritionCategory {
@@ -30,38 +31,79 @@ enum NutritionCategory {
   CONTAINER
 }
 
+enum ContainerCarryMode {
+  LIQUID
+  SOLID
+}
+
 model NutritionItem {
-  id              String            @id @default(cuid())
-  category        NutritionCategory
-  subtype         String // e.g. gel, bar, chew, drink_mix, water, bottle, flask, bladder
-  name            String
-  brand           String?
-  servingSize     Float? // e.g. 1, 500, 0.5
-  servingUnit     String? // e.g. scoop, bar, packet, gel, ml, g, oz
-  calories        Int?
-  carbsG          Float?
-  proteinG        Float?
-  fatG            Float?
-  sodiumMg        Float?
-  caffeineMg      Float?
-  notes           String?
-  createdAt       DateTime          @default(now())
-  logEntries      LogEntry[]        @relation("LogEntryItem")
-  containedInLogs LogEntry[]        @relation("LogEntryContainer")
+  id                  String              @id @default(cuid())
+  category            NutritionCategory
+  subtype             String // e.g. gel, bar, chew, drink_mix, water, bottle, flask, bladder, vest, belt
+  name                String
+  brand               String?
+  carryMode           ContainerCarryMode? // CONTAINER items only: LIQUID (bottle/flask/bladder) or SOLID (vest/belt)
+  servingSize         Float? // e.g. 1, 500, 0.5
+  servingUnit         String? // e.g. scoop, bar, packet, gel, ml, g, oz
+  calories            Int?
+  carbsG              Float?
+  proteinG            Float?
+  fatG                Float?
+  sodiumMg            Float?
+  caffeineMg          Float?
+  notes               String?
+  createdAt           DateTime            @default(now())
+  logEntries          LogEntry[]          @relation("LogEntryItem")
+  containedInLogs     LogEntry[]          @relation("LogEntryContainer")
+  containerInstances  ContainerInstance[] @relation("ContainerInstanceContainer")
+  containerFillEvents ContainerEvent[]    @relation("ContainerEventItem")
 }
 
 model LogEntry {
-  id              String        @id @default(cuid())
-  workout         Workout       @relation(fields: [workoutId], references: [id], onDelete: Cascade)
+  id              String         @id @default(cuid())
+  workout         Workout        @relation(fields: [workoutId], references: [id], onDelete: Cascade)
   workoutId       String
-  item            NutritionItem @relation("LogEntryItem", fields: [itemId], references: [id], onDelete: Cascade)
+  item            NutritionItem  @relation("LogEntryItem", fields: [itemId], references: [id], onDelete: Cascade)
   itemId          String
   container       NutritionItem? @relation("LogEntryContainer", fields: [containerId], references: [id], onDelete: SetNull)
   containerId     String?
-  quantity        Float         @default(1) // multiple of the item's serving size, e.g. 0.5 for half a bar
+  quantity        Float          @default(1) // multiple of the item's serving size, e.g. 0.5 for half a bar
   timeOffsetSec   Int?
   distanceOffsetM Float?
   rating          Int? // 1-5, how it went
   notes           String?
-  createdAt       DateTime      @default(now())
+  createdAt       DateTime       @default(now())
+}
+
+// One instance of a physical container (e.g. "Soft Flask") in use during a
+// single workout. Its contents over time are derived from its FILL/DRINK events.
+model ContainerInstance {
+  id          String           @id @default(cuid())
+  workout     Workout          @relation(fields: [workoutId], references: [id], onDelete: Cascade)
+  workoutId   String
+  container   NutritionItem    @relation("ContainerInstanceContainer", fields: [containerId], references: [id], onDelete: Cascade)
+  containerId String
+  createdAt   DateTime         @default(now())
+  events      ContainerEvent[]
+}
+
+enum ContainerEventType {
+  FILL // add liquid (LIQUID containers) or pack items (SOLID containers)
+  DRINK // consume liquid; LIQUID containers only
+  EAT // consume a packed item; SOLID containers only
+}
+
+model ContainerEvent {
+  id              String             @id @default(cuid())
+  instance        ContainerInstance  @relation(fields: [instanceId], references: [id], onDelete: Cascade)
+  instanceId      String
+  type            ContainerEventType
+  item            NutritionItem?     @relation("ContainerEventItem", fields: [itemId], references: [id], onDelete: SetNull)
+  itemId          String? // what was added/eaten; used by FILL and EAT, unused for DRINK
+  quantity        Float? // servings of item added/eaten; FILL and EAT only
+  volumeMl        Float? // volume added or consumed; LIQUID containers only (FILL/DRINK)
+  timeOffsetSec   Int?
+  distanceOffsetM Float?
+  notes           String?
+  createdAt       DateTime           @default(now())
 }
