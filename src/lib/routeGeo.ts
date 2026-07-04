@@ -123,3 +123,53 @@ export function resolveEventPlacement(
   }
   return null;
 }
+
+export type PaceCurvePoint = { distanceM: number; timeSec: number };
+
+/**
+ * Builds the route's actual distance<->elapsed-time curve from GPS
+ * timestamps, so offsets can be converted using the real pace at each point
+ * instead of an average-pace ratio (which is wrong wherever pace varies —
+ * hills, aid station stops, fatigue). Returns null when the route has no
+ * timestamps to derive elapsed time from.
+ */
+export function buildPaceCurve(points: RoutePoint[], distances: number[]): PaceCurvePoint[] | null {
+  if (points.length === 0 || points[0].time == null) return null;
+  const curve: PaceCurvePoint[] = [];
+  for (let i = 0; i < points.length; i++) {
+    const timeSec = elapsedSecondsAt(points, i);
+    if (timeSec == null) continue;
+    curve.push({ distanceM: distances[i], timeSec });
+  }
+  return curve.length > 0 ? curve : null;
+}
+
+/** Elapsed time at a given distance along the route's real pace curve. */
+export function timeAtDistance(curve: PaceCurvePoint[], targetDistanceM: number): number {
+  if (curve.length === 0) return 0;
+  const clamped = Math.max(0, Math.min(targetDistanceM, curve[curve.length - 1].distanceM));
+  for (let i = 1; i < curve.length; i++) {
+    if (clamped <= curve[i].distanceM) {
+      const a = curve[i - 1];
+      const b = curve[i];
+      const t = b.distanceM > a.distanceM ? (clamped - a.distanceM) / (b.distanceM - a.distanceM) : 0;
+      return a.timeSec + (b.timeSec - a.timeSec) * t;
+    }
+  }
+  return curve[curve.length - 1].timeSec;
+}
+
+/** Distance reached at a given elapsed time along the route's real pace curve. */
+export function distanceAtTime(curve: PaceCurvePoint[], targetTimeSec: number): number {
+  if (curve.length === 0) return 0;
+  const clamped = Math.max(0, Math.min(targetTimeSec, curve[curve.length - 1].timeSec));
+  for (let i = 1; i < curve.length; i++) {
+    if (clamped <= curve[i].timeSec) {
+      const a = curve[i - 1];
+      const b = curve[i];
+      const t = b.timeSec > a.timeSec ? (clamped - a.timeSec) / (b.timeSec - a.timeSec) : 0;
+      return a.distanceM + (b.distanceM - a.distanceM) * t;
+    }
+  }
+  return curve[curve.length - 1].distanceM;
+}

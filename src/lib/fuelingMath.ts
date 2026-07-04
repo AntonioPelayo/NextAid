@@ -1,4 +1,5 @@
 import { computeContainerState, computeSolidInventoryState, type ContainerEventInput } from "@/lib/containerMath";
+import { distanceAtTime, timeAtDistance, type PaceCurvePoint } from "@/lib/routeGeo";
 
 export type FuelingTotals = {
   calories: number;
@@ -8,14 +9,22 @@ export type FuelingTotals = {
   waterMl: number;
 };
 
+// Both offsets are always resolved (never null) by computeFuelingSummary,
+// using the route's real pace curve rather than an average-pace guess.
 export type FuelingPoint = {
+  id: string;
+  timeOffsetSec: number;
+  distanceOffsetM: number;
+} & FuelingTotals;
+
+type RawFuelingPoint = {
   id: string;
   timeOffsetSec: number | null;
   distanceOffsetM: number | null;
 } & FuelingTotals;
 
 export type FuelingSummaryResult = {
-  points: FuelingPoint[]; // sorted by distance offset (falls back to time), running totals not yet applied
+  points: FuelingPoint[]; // sorted by resolved distance offset, running totals not yet applied
   cumulative: (FuelingPoint & { runningTotals: FuelingTotals })[];
   totals: FuelingTotals;
   perHour: FuelingTotals;
@@ -68,9 +77,10 @@ export function computeFuelingSummary(
   logEntries: FuelingLogEntry[],
   containerInstances: FuelingContainerInstance[],
   workoutDurationSec: number,
-  workoutDistanceM: number
+  workoutDistanceM: number,
+  paceCurve: PaceCurvePoint[] | null
 ): FuelingSummaryResult {
-  const points: FuelingPoint[] = [];
+  const points: RawFuelingPoint[] = [];
 
   for (const entry of logEntries) {
     if (entry.item.category === "CONTAINER") continue;
@@ -123,24 +133,40 @@ export function computeFuelingSummary(
     }
   }
 
-  // Normalize to a 0..1 fraction of the workout before comparing — mixing raw
-  // meters and raw seconds would sort a "500m in" point before a "30min in"
-  // point regardless of which actually happened first.
-  function fractionOf(point: FuelingPoint): number {
-    if (point.distanceOffsetM != null && workoutDistanceM > 0) {
-      return point.distanceOffsetM / workoutDistanceM;
+  // Resolve whichever offset is missing from the route's real pace curve
+  // (GPS elapsed-time-vs-distance), not an average-pace ratio, so a point
+  // logged only by time lands at the distance actually reached at that point
+  // in the activity — and vice versa — even where pace varied (hills, aid
+  // stations, fatigue). Average pace is only a fallback for routes with no
+  // GPS timestamps to build a curve from.
+  function resolveOffsets(point: RawFuelingPoint): FuelingPoint {
+    let distanceOffsetM = point.distanceOffsetM;
+    let timeOffsetSec = point.timeOffsetSec;
+
+    if (distanceOffsetM == null && timeOffsetSec != null) {
+      distanceOffsetM = paceCurve
+        ? distanceAtTime(paceCurve, timeOffsetSec)
+        : workoutDurationSec > 0
+        ? (timeOffsetSec / workoutDurationSec) * workoutDistanceM
+        : 0;
     }
-    if (point.timeOffsetSec != null && workoutDurationSec > 0) {
-      return point.timeOffsetSec / workoutDurationSec;
+    if (timeOffsetSec == null && distanceOffsetM != null) {
+      timeOffsetSec = paceCurve
+        ? timeAtDistance(paceCurve, distanceOffsetM)
+        : workoutDistanceM > 0
+        ? (distanceOffsetM / workoutDistanceM) * workoutDurationSec
+        : 0;
     }
-    return 0;
+
+    return { ...point, distanceOffsetM: distanceOffsetM ?? 0, timeOffsetSec: timeOffsetSec ?? 0 };
   }
 
-  points.sort((a, b) => fractionOf(a) - fractionOf(b));
+  const resolvedPoints = points.map(resolveOffsets);
+  resolvedPoints.sort((a, b) => a.distanceOffsetM - b.distanceOffsetM);
 
   const totals: FuelingTotals = { ...ZERO_TOTALS };
   const cumulative: (FuelingPoint & { runningTotals: FuelingTotals })[] = [];
-  for (const point of points) {
+  for (const point of resolvedPoints) {
     addInto(totals, point);
     cumulative.push({ ...point, runningTotals: { ...totals } });
   }
@@ -170,5 +196,5 @@ export function computeFuelingSummary(
         }
       : { ...ZERO_TOTALS };
 
-  return { points, cumulative, totals, perHour, perMile };
+  return { points: resolvedPoints, cumulative, totals, perHour, perMile };
 }

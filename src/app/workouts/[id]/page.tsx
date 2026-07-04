@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { formatDistance, formatDuration } from "@/lib/format";
-import { buildCumulativeDistances, resolveEventPlacement, type RoutePoint } from "@/lib/routeGeo";
+import { buildCumulativeDistances, buildPaceCurve, resolveEventPlacement, type RoutePoint } from "@/lib/routeGeo";
 import { computeFuelingSummary } from "@/lib/fuelingMath";
 import type { NutritionMarker } from "@/components/RouteMap";
 import LogEntryForm from "@/components/LogEntryForm";
@@ -117,11 +117,14 @@ export default async function WorkoutDetailPage({
     ? routePoints.map((p, i) => ({ distanceM: distances[i], ele: p.ele ?? 0 }))
     : [];
 
+  const paceCurve = buildPaceCurve(routePoints, distances);
+
   const fueling = computeFuelingSummary(
     workout.logEntries,
     workout.containerInstances,
     workout.durationSec,
-    workout.distanceM
+    workout.distanceM,
+    paceCurve
   );
 
   return (
@@ -147,6 +150,7 @@ export default async function WorkoutDetailPage({
             totals={fueling.totals}
             workoutDurationSec={workout.durationSec}
             workoutDistanceM={workout.distanceM}
+            paceCurve={paceCurve}
           />
         </div>
       </div>
