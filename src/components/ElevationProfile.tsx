@@ -2,6 +2,8 @@
 
 import { useMemo, useState } from "react";
 import { iconAndColorFor, type NutritionCategory } from "@/lib/nutritionIcons";
+import { timeAtDistance, type PaceCurvePoint } from "@/lib/routeGeo";
+import { formatDuration } from "@/lib/format";
 
 export type ElevationPoint = { distanceM: number; ele: number };
 
@@ -16,6 +18,7 @@ export type ProfileMarker = {
 type Props = {
   series: ElevationPoint[];
   markers?: ProfileMarker[];
+  paceCurve?: PaceCurvePoint[] | null;
 };
 
 const WIDTH = 800;
@@ -56,7 +59,7 @@ function elevationAt(series: ElevationPoint[], distanceM: number): number {
   return series[series.length - 1].ele;
 }
 
-export default function ElevationProfile({ series, markers = [] }: Props) {
+export default function ElevationProfile({ series, markers = [], paceCurve = null }: Props) {
   const [hoverX, setHoverX] = useState<number | null>(null);
 
   const totalDistanceM = series.length > 0 ? series[series.length - 1].distanceM : 0;
@@ -101,6 +104,8 @@ export default function ElevationProfile({ series, markers = [] }: Props) {
   const hoverDistanceM =
     hoverX != null ? ((hoverX - PAD_LEFT) / PLOT_W) * totalDistanceM : null;
   const hoverEle = hoverDistanceM != null ? elevationAt(series, hoverDistanceM) : null;
+  const hoverTimeSec =
+    hoverDistanceM != null && paceCurve ? timeAtDistance(paceCurve, hoverDistanceM) : null;
 
   return (
     <div className="rounded-lg border border-black/10 dark:border-white/10 p-3">
@@ -174,6 +179,7 @@ export default function ElevationProfile({ series, markers = [] }: Props) {
             style={{ left: `${(hoverX / WIDTH) * 100}%` }}
           >
             {Math.round(metersToFeet(hoverEle))}ft · {metersToMiles(hoverDistanceM).toFixed(2)}mi
+            {hoverTimeSec != null ? ` · ${formatDuration(hoverTimeSec)}` : ""}
           </div>
         )}
 

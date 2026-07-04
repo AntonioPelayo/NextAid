@@ -1,7 +1,13 @@
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { formatDistance, formatDuration } from "@/lib/format";
-import { buildCumulativeDistances, buildPaceCurve, resolveEventPlacement, type RoutePoint } from "@/lib/routeGeo";
+import {
+  buildCumulativeDistances,
+  buildPaceCurve,
+  resolveEventPlacement,
+  timeAtDistance,
+  type RoutePoint,
+} from "@/lib/routeGeo";
 import { computeFuelingSummary } from "@/lib/fuelingMath";
 import type { NutritionMarker } from "@/components/RouteMap";
 import LogEntryForm from "@/components/LogEntryForm";
@@ -51,6 +57,12 @@ export default async function WorkoutDetailPage({
   const packableItems = items.filter((i) => i.category === "FOOD");
 
   const distances = buildCumulativeDistances(routePoints);
+  const paceCurve = buildPaceCurve(routePoints, distances);
+  const routeStartMs = routePoints[0]?.time
+    ? new Date(routePoints[0].time).getTime()
+    : workout.startedAt
+    ? workout.startedAt.getTime()
+    : null;
   const nutritionMarkers: NutritionMarker[] = [];
 
   for (const entry of workout.logEntries) {
@@ -59,11 +71,14 @@ export default async function WorkoutDetailPage({
       timeOffsetSec: entry.timeOffsetSec,
     });
     if (!placement) continue;
+    const timeOffsetSec = paceCurve ? timeAtDistance(paceCurve, placement.distanceM) : null;
     nutritionMarkers.push({
       id: `log-${entry.id}`,
       lat: placement.lat,
       lon: placement.lon,
       distanceM: placement.distanceM,
+      timeOffsetSec,
+      clockTimeMs: timeOffsetSec != null && routeStartMs != null ? routeStartMs + timeOffsetSec * 1000 : null,
       category: entry.item.category === "FOOD" ? "FOOD" : "HYDRATION",
       subtype: entry.item.subtype,
       label: `${entry.quantity !== 1 ? `${entry.quantity}× ` : ""}${entry.item.name}`,
@@ -77,6 +92,9 @@ export default async function WorkoutDetailPage({
         timeOffsetSec: event.timeOffsetSec,
       });
       if (!placement) continue;
+      const timeOffsetSec = paceCurve ? timeAtDistance(paceCurve, placement.distanceM) : null;
+      const clockTimeMs =
+        timeOffsetSec != null && routeStartMs != null ? routeStartMs + timeOffsetSec * 1000 : null;
 
       if (event.type === "FILL" && instance.container.carryMode === "LIQUID" && event.item) {
         nutritionMarkers.push({
@@ -84,6 +102,8 @@ export default async function WorkoutDetailPage({
           lat: placement.lat,
           lon: placement.lon,
           distanceM: placement.distanceM,
+          timeOffsetSec,
+          clockTimeMs,
           category: "HYDRATION",
           subtype: event.item.subtype,
           label: `Filled ${instance.container.name} with ${event.quantity}× ${event.item.name}`,
@@ -94,6 +114,8 @@ export default async function WorkoutDetailPage({
           lat: placement.lat,
           lon: placement.lon,
           distanceM: placement.distanceM,
+          timeOffsetSec,
+          clockTimeMs,
           category: "HYDRATION",
           subtype: "other",
           label: `Drank ${Math.round(event.volumeMl ?? 0)}ml from ${instance.container.name}`,
@@ -104,6 +126,8 @@ export default async function WorkoutDetailPage({
           lat: placement.lat,
           lon: placement.lon,
           distanceM: placement.distanceM,
+          timeOffsetSec,
+          clockTimeMs,
           category: "FOOD",
           subtype: event.item?.subtype ?? "other",
           label: `Ate ${event.quantity}× ${event.item?.name ?? "item"}`,
@@ -116,8 +140,6 @@ export default async function WorkoutDetailPage({
   const elevationSeries = hasElevation
     ? routePoints.map((p, i) => ({ distanceM: distances[i], ele: p.ele ?? 0 }))
     : [];
-
-  const paceCurve = buildPaceCurve(routePoints, distances);
 
   const fueling = computeFuelingSummary(
     workout.logEntries,
@@ -139,7 +161,7 @@ export default async function WorkoutDetailPage({
 
       <RouteMap points={points} markers={nutritionMarkers} />
 
-      <ElevationProfile series={elevationSeries} markers={nutritionMarkers} />
+      <ElevationProfile series={elevationSeries} markers={nutritionMarkers} paceCurve={paceCurve} />
 
       <div>
         <h2 className="text-lg font-medium mb-3">Fueling</h2>

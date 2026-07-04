@@ -1,5 +1,7 @@
 "use client";
 
+import { useRef } from "react";
+
 const inputClass =
   "mt-1 w-full rounded-md border border-black/15 dark:border-white/20 bg-transparent px-3 py-2 text-sm";
 const labelClass = "text-xs font-medium text-black/60 dark:text-white/60";
@@ -82,6 +84,11 @@ export default function TimeDistanceFields({
   onSecondsChange: (v: string) => void;
   onDistanceChange: (v: string) => void;
 }) {
+  // Snapshots taken on focus so blur can tell whether the user actually
+  // changed a field, vs. just tabbing through it unchanged.
+  const timeSnapshot = useRef<string | null>(null);
+  const distanceSnapshot = useRef<string | null>(null);
+
   function clamp() {
     const clamped = clampToWorkoutBounds(
       { hours, minutes, seconds, distance },
@@ -94,11 +101,21 @@ export default function TimeDistanceFields({
     if (clamped.distance !== distance) onDistanceChange(clamped.distance);
   }
 
-  // Derives the empty side of time/distance from the other using the
-  // workout's average pace, so entering just one is enough.
+  function handleTimeFocus() {
+    timeSnapshot.current = `${hours}:${minutes}:${seconds}`;
+  }
+
+  function handleDistanceFocus() {
+    distanceSnapshot.current = distance;
+  }
+
+  // Derives distance from time using the workout's average pace — either to
+  // fill it in the first time (it's empty), or to keep it in sync when the
+  // user goes back and edits a time field that already had a distance set.
   function handleTimeBlur() {
     clamp();
-    if (distance || workoutDurationSec <= 0 || workoutDistanceM <= 0) return;
+    const changed = timeSnapshot.current !== `${hours}:${minutes}:${seconds}`;
+    if ((distance && !changed) || workoutDurationSec <= 0 || workoutDistanceM <= 0) return;
     const timeSec = toTimeOffsetSec({ hours, minutes, seconds });
     if (timeSec == null) return;
     const derivedDistanceM = (timeSec / workoutDurationSec) * workoutDistanceM;
@@ -107,7 +124,9 @@ export default function TimeDistanceFields({
 
   function handleDistanceBlur() {
     clamp();
-    if (hours || minutes || seconds || !distance) return;
+    const changed = distanceSnapshot.current !== distance;
+    const timeSet = hours || minutes || seconds;
+    if ((timeSet && !changed) || !distance) return;
     if (workoutDurationSec <= 0 || workoutDistanceM <= 0) return;
     const distanceM = parseFloat(distance) * 1609.344;
     const derivedSec = (distanceM / workoutDistanceM) * workoutDurationSec;
@@ -134,6 +153,7 @@ export default function TimeDistanceFields({
             min={0}
             value={hours}
             onChange={(e) => onHoursChange(e.target.value)}
+            onFocus={handleTimeFocus}
             onBlur={handleTimeBlur}
             className={inputClass}
           />
@@ -146,6 +166,7 @@ export default function TimeDistanceFields({
             max={59}
             value={minutes}
             onChange={(e) => onMinutesChange(e.target.value)}
+            onFocus={handleTimeFocus}
             onBlur={handleTimeBlur}
             className={inputClass}
           />
@@ -158,6 +179,7 @@ export default function TimeDistanceFields({
             max={59}
             value={seconds}
             onChange={(e) => onSecondsChange(e.target.value)}
+            onFocus={handleTimeFocus}
             onBlur={handleTimeBlur}
             className={inputClass}
           />
@@ -173,6 +195,7 @@ export default function TimeDistanceFields({
               const v = e.target.value;
               if (/^[0-9]*\.?[0-9]*$/.test(v)) onDistanceChange(v);
             }}
+            onFocus={handleDistanceFocus}
             onBlur={handleDistanceBlur}
             className={inputClass}
           />

@@ -6,12 +6,15 @@ import { useEffect, useMemo } from "react";
 import { divIcon, type LatLngExpression, type LatLngBoundsExpression } from "leaflet";
 import { renderToStaticMarkup } from "react-dom/server";
 import { iconAndColorFor, type NutritionCategory } from "@/lib/nutritionIcons";
+import { formatDistance, formatDuration } from "@/lib/format";
 
 export type NutritionMarker = {
   id: string;
   lat: number;
   lon: number;
   distanceM: number;
+  timeOffsetSec: number | null;
+  clockTimeMs: number | null;
   category: NutritionCategory;
   subtype: string;
   label: string;
@@ -102,7 +105,14 @@ export default function RouteMap({ points, markers = [] }: Props) {
             position={[m.lat, m.lon]}
             icon={iconCache.get(`${m.category}:${m.subtype}`)}
           >
-            <Popup>{m.label}</Popup>
+            <Popup>
+              <div className="text-xs text-black/60">
+                {m.clockTimeMs != null ? `${new Date(m.clockTimeMs).toLocaleTimeString()} · ` : ""}
+                {m.timeOffsetSec != null ? `${formatDuration(m.timeOffsetSec)} · ` : ""}
+                {formatDistance(m.distanceM)}
+              </div>
+              <div>{m.label}</div>
+            </Popup>
           </Marker>
         ))}
         <FitBounds bounds={bounds} />
