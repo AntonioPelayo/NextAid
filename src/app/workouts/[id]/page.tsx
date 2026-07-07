@@ -184,6 +184,7 @@ export default async function WorkoutDetailPage({
             workoutId={workout.id}
             workoutDurationSec={workout.durationSec}
             workoutDistanceM={workout.distanceM}
+            paceCurve={paceCurve}
             items={items}
           />
         </div>
@@ -194,6 +195,7 @@ export default async function WorkoutDetailPage({
             workoutId={workout.id}
             workoutDurationSec={workout.durationSec}
             workoutDistanceM={workout.distanceM}
+            paceCurve={paceCurve}
             items={items}
             entries={workout.logEntries}
           />
@@ -206,6 +208,7 @@ export default async function WorkoutDetailPage({
           workoutId={workout.id}
           workoutDurationSec={workout.durationSec}
           workoutDistanceM={workout.distanceM}
+          paceCurve={paceCurve}
           containerItems={containerItems}
           hydrationItems={hydrationItems}
           packableItems={packableItems}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef } from "react";
+import { distanceAtTime, timeAtDistance, type PaceCurvePoint } from "@/lib/routeGeo";
 
 const inputClass =
   "mt-1 w-full rounded-md border border-black/15 dark:border-white/20 bg-transparent px-3 py-2 text-sm";
@@ -64,6 +65,7 @@ export function clampToWorkoutBounds(
 export default function TimeDistanceFields({
   workoutDurationSec,
   workoutDistanceM,
+  paceCurve = null,
   hours,
   minutes,
   seconds,
@@ -75,6 +77,7 @@ export default function TimeDistanceFields({
 }: {
   workoutDurationSec: number;
   workoutDistanceM: number;
+  paceCurve?: PaceCurvePoint[] | null;
   hours: string;
   minutes: string;
   seconds: string;
@@ -109,16 +112,23 @@ export default function TimeDistanceFields({
     distanceSnapshot.current = distance;
   }
 
-  // Derives distance from time using the workout's average pace — either to
-  // fill it in the first time (it's empty), or to keep it in sync when the
-  // user goes back and edits a time field that already had a distance set.
+  // Derives distance from time using the route's real pace curve (GPS
+  // elapsed-time-vs-distance) when available, so a point logged by time lands
+  // at the distance actually reached at that point — accounting for splits,
+  // hills, and aid-station stops — rather than an average-pace guess. Falls
+  // back to the average-pace ratio only when the route has no GPS timestamps.
+  // Runs either to fill distance in the first time (it's empty), or to keep
+  // it in sync when the user goes back and edits a time field that already
+  // had a distance set.
   function handleTimeBlur() {
     clamp();
     const changed = timeSnapshot.current !== `${hours}:${minutes}:${seconds}`;
     if ((distance && !changed) || workoutDurationSec <= 0 || workoutDistanceM <= 0) return;
     const timeSec = toTimeOffsetSec({ hours, minutes, seconds });
     if (timeSec == null) return;
-    const derivedDistanceM = (timeSec / workoutDurationSec) * workoutDistanceM;
+    const derivedDistanceM = paceCurve
+      ? distanceAtTime(paceCurve, timeSec)
+      : (timeSec / workoutDurationSec) * workoutDistanceM;
     onDistanceChange((derivedDistanceM / 1609.344).toFixed(2));
   }
 
@@ -129,7 +139,9 @@ export default function TimeDistanceFields({
     if ((timeSet && !changed) || !distance) return;
     if (workoutDurationSec <= 0 || workoutDistanceM <= 0) return;
     const distanceM = parseFloat(distance) * 1609.344;
-    const derivedSec = (distanceM / workoutDistanceM) * workoutDurationSec;
+    const derivedSec = paceCurve
+      ? timeAtDistance(paceCurve, distanceM)
+      : (distanceM / workoutDistanceM) * workoutDurationSec;
     onHoursChange(String(Math.floor(derivedSec / 3600)));
     onMinutesChange(String(Math.floor((derivedSec % 3600) / 60)));
     onSecondsChange(String(Math.floor(derivedSec % 60)));

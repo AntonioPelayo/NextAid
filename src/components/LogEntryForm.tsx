@@ -7,6 +7,7 @@ import TimeDistanceFields, {
   toDistanceOffsetM,
   toTimeOffsetSec,
 } from "@/components/TimeDistanceFields";
+import type { PaceCurvePoint } from "@/lib/routeGeo";
 
 type NutritionItem = {
   id: string;
@@ -38,6 +39,7 @@ export default function LogEntryForm({
   workoutId,
   workoutDurationSec,
   workoutDistanceM,
+  paceCurve = null,
   items,
   entry,
   onDone,
@@ -45,6 +47,7 @@ export default function LogEntryForm({
   workoutId: string;
   workoutDurationSec: number;
   workoutDistanceM: number;
+  paceCurve?: PaceCurvePoint[] | null;
   items: NutritionItem[];
   entry?: LogEntry;
   onDone?: () => void;
@@ -219,6 +222,7 @@ export default function LogEntryForm({
       <TimeDistanceFields
         workoutDurationSec={workoutDurationSec}
         workoutDistanceM={workoutDistanceM}
+        paceCurve={paceCurve}
         hours={hours}
         minutes={minutes}
         seconds={seconds}

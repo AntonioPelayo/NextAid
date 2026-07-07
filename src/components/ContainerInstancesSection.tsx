@@ -14,6 +14,7 @@ import TimeDistanceFields, {
   toDistanceOffsetM,
   toTimeOffsetSec,
 } from "@/components/TimeDistanceFields";
+import type { PaceCurvePoint } from "@/lib/routeGeo";
 
 type NutritionItemLite = {
   id: string;
@@ -111,6 +112,7 @@ function LiquidEventForm({
   currentVolumeMl,
   workoutDurationSec,
   workoutDistanceM,
+  paceCurve,
   event,
   onDone,
 }: {
@@ -120,6 +122,7 @@ function LiquidEventForm({
   currentVolumeMl: number;
   workoutDurationSec: number;
   workoutDistanceM: number;
+  paceCurve: PaceCurvePoint[] | null;
   event?: ContainerEventInput & { notes: string | null };
   onDone: () => void;
 }) {
@@ -271,6 +274,7 @@ function LiquidEventForm({
       <TimeDistanceFields
         workoutDurationSec={workoutDurationSec}
         workoutDistanceM={workoutDistanceM}
+        paceCurve={paceCurve}
         hours={hours}
         minutes={minutes}
         seconds={seconds}
@@ -316,6 +320,7 @@ function SolidEventForm({
   type,
   workoutDurationSec,
   workoutDistanceM,
+  paceCurve,
   event,
   onDone,
 }: {
@@ -325,6 +330,7 @@ function SolidEventForm({
   type: "FILL" | "EAT";
   workoutDurationSec: number;
   workoutDistanceM: number;
+  paceCurve: PaceCurvePoint[] | null;
   event?: ContainerEventInput & { notes: string | null };
   onDone: () => void;
 }) {
@@ -472,6 +478,7 @@ function SolidEventForm({
       <TimeDistanceFields
         workoutDurationSec={workoutDurationSec}
         workoutDistanceM={workoutDistanceM}
+        paceCurve={paceCurve}
         hours={hours}
         minutes={minutes}
         seconds={seconds}
@@ -515,11 +522,13 @@ function LiquidContainerCard({
   hydrationItems,
   workoutDurationSec,
   workoutDistanceM,
+  paceCurve,
 }: {
   instance: ContainerInstance;
   hydrationItems: NutritionItemLite[];
   workoutDurationSec: number;
   workoutDistanceM: number;
+  paceCurve: PaceCurvePoint[] | null;
 }) {
   const router = useRouter();
   const [addingType, setAddingType] = useState<"FILL" | "DRINK" | null>(null);
@@ -576,6 +585,7 @@ function LiquidContainerCard({
           currentVolumeMl={state.currentVolumeMl}
           workoutDurationSec={workoutDurationSec}
           workoutDistanceM={workoutDistanceM}
+          paceCurve={paceCurve}
           onDone={() => setAddingType(null)}
         />
       )}
@@ -592,6 +602,7 @@ function LiquidContainerCard({
                   currentVolumeMl={state.currentVolumeMl}
                   workoutDurationSec={workoutDurationSec}
                   workoutDistanceM={workoutDistanceM}
+                  paceCurve={paceCurve}
                   event={event}
                   onDone={() => setEditingEventId(null)}
                 />
@@ -637,11 +648,13 @@ function SolidContainerCard({
   packableItems,
   workoutDurationSec,
   workoutDistanceM,
+  paceCurve,
 }: {
   instance: ContainerInstance;
   packableItems: NutritionItemLite[];
   workoutDurationSec: number;
   workoutDistanceM: number;
+  paceCurve: PaceCurvePoint[] | null;
 }) {
   const router = useRouter();
   const [addingType, setAddingType] = useState<"FILL" | "EAT" | null>(null);
@@ -706,6 +719,7 @@ function SolidContainerCard({
           type={addingType}
           workoutDurationSec={workoutDurationSec}
           workoutDistanceM={workoutDistanceM}
+          paceCurve={paceCurve}
           onDone={() => setAddingType(null)}
         />
       )}
@@ -722,6 +736,7 @@ function SolidContainerCard({
                   type={event.type === "FILL" ? "FILL" : "EAT"}
                   workoutDurationSec={workoutDurationSec}
                   workoutDistanceM={workoutDistanceM}
+                  paceCurve={paceCurve}
                   event={event}
                   onDone={() => setEditingEventId(null)}
                 />
@@ -768,12 +783,14 @@ function ContainerInstanceCard({
   packableItems,
   workoutDurationSec,
   workoutDistanceM,
+  paceCurve,
 }: {
   instance: ContainerInstance;
   hydrationItems: NutritionItemLite[];
   packableItems: NutritionItemLite[];
   workoutDurationSec: number;
   workoutDistanceM: number;
+  paceCurve: PaceCurvePoint[] | null;
 }) {
   const router = useRouter();
 
@@ -800,6 +817,7 @@ function ContainerInstanceCard({
           packableItems={packableItems}
           workoutDurationSec={workoutDurationSec}
           workoutDistanceM={workoutDistanceM}
+          paceCurve={paceCurve}
         />
       ) : (
         <LiquidContainerCard
@@ -807,6 +825,7 @@ function ContainerInstanceCard({
           hydrationItems={hydrationItems}
           workoutDurationSec={workoutDurationSec}
           workoutDistanceM={workoutDistanceM}
+          paceCurve={paceCurve}
         />
       )}
     </div>
@@ -817,6 +836,7 @@ export default function ContainerInstancesSection({
   workoutId,
   workoutDurationSec,
   workoutDistanceM,
+  paceCurve = null,
   containerItems,
   hydrationItems,
   packableItems,
@@ -825,6 +845,7 @@ export default function ContainerInstancesSection({
   workoutId: string;
   workoutDurationSec: number;
   workoutDistanceM: number;
+  paceCurve?: PaceCurvePoint[] | null;
   containerItems: NutritionItemLite[];
   hydrationItems: NutritionItemLite[];
   packableItems: NutritionItemLite[];
@@ -848,6 +869,7 @@ export default function ContainerInstancesSection({
               packableItems={packableItems}
               workoutDurationSec={workoutDurationSec}
               workoutDistanceM={workoutDistanceM}
+              paceCurve={paceCurve}
             />
           ))}
         </div>

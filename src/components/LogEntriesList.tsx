@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Pencil } from "lucide-react";
 import { formatOffset } from "@/lib/format";
 import LogEntryForm from "@/components/LogEntryForm";
+import type { PaceCurvePoint } from "@/lib/routeGeo";
 
 type Category = "FOOD" | "HYDRATION" | "CONTAINER";
 
@@ -35,12 +36,14 @@ function LogEntryRow({
   workoutId,
   workoutDurationSec,
   workoutDistanceM,
+  paceCurve,
   items,
   entry,
 }: {
   workoutId: string;
   workoutDurationSec: number;
   workoutDistanceM: number;
+  paceCurve: PaceCurvePoint[] | null;
   items: NutritionItem[];
   entry: LogEntry;
 }) {
@@ -59,6 +62,7 @@ function LogEntryRow({
           workoutId={workoutId}
           workoutDurationSec={workoutDurationSec}
           workoutDistanceM={workoutDistanceM}
+          paceCurve={paceCurve}
           items={items}
           entry={entry}
           onDone={() => setIsEditing(false)}
@@ -109,12 +113,14 @@ export default function LogEntriesList({
   workoutId,
   workoutDurationSec,
   workoutDistanceM,
+  paceCurve = null,
   items,
   entries,
 }: {
   workoutId: string;
   workoutDurationSec: number;
   workoutDistanceM: number;
+  paceCurve?: PaceCurvePoint[] | null;
   items: NutritionItem[];
   entries: LogEntry[];
 }) {
@@ -134,6 +140,7 @@ export default function LogEntriesList({
           workoutId={workoutId}
           workoutDurationSec={workoutDurationSec}
           workoutDistanceM={workoutDistanceM}
+          paceCurve={paceCurve}
           items={items}
           entry={entry}
         />
