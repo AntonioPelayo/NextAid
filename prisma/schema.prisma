@@ -77,6 +77,10 @@ model LogEntry {
 
 // One instance of a physical container (e.g. "Soft Flask") in use during a
 // single workout. Its contents over time are derived from its FILL/DRINK events.
+// One container definition can only be added to a workout once — a physical
+// bottle/vest is a single identifiable object, so "two of the same container"
+// in one activity isn't meaningful (log multiple fills/drinks on the one
+// instance instead).
 model ContainerInstance {
   id          String           @id @default(cuid())
   workout     Workout          @relation(fields: [workoutId], references: [id], onDelete: Cascade)
@@ -85,6 +89,8 @@ model ContainerInstance {
   containerId String
   createdAt   DateTime         @default(now())
   events      ContainerEvent[]
+
+  @@unique([workoutId, containerId])
 }
 
 enum ContainerEventType {

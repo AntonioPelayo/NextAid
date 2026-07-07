@@ -40,13 +40,17 @@ type ContainerInstance = {
 function AddContainerForm({
   workoutId,
   containerItems,
+  usedContainerIds,
 }: {
   workoutId: string;
   containerItems: NutritionItemLite[];
+  usedContainerIds: Set<string>;
 }) {
   const router = useRouter();
-  const [containerId, setContainerId] = useState(containerItems[0]?.id ?? "");
+  const availableItems = containerItems.filter((c) => !usedContainerIds.has(c.id));
+  const [containerId, setContainerId] = useState(availableItems[0]?.id ?? "");
   const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   if (containerItems.length === 0) {
     return (
@@ -60,47 +64,73 @@ function AddContainerForm({
     );
   }
 
+  if (availableItems.length === 0) {
+    return (
+      <p className="text-sm text-black/50 dark:text-white/50">
+        Every defined container is already added to this activity. Define another on the{" "}
+        <a href="/nutrition" className="underline">
+          nutrition page
+        </a>{" "}
+        if you&apos;re carrying a second one.
+      </p>
+    );
+  }
+
+  const selectedContainerId = availableItems.some((c) => c.id === containerId)
+    ? containerId
+    : availableItems[0]?.id ?? "";
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setSubmitting(true);
+    setError(null);
     try {
-      await fetch("/api/container-instances", {
+      const res = await fetch("/api/container-instances", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ workoutId, containerId }),
+        body: JSON.stringify({ workoutId, containerId: selectedContainerId }),
       });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(typeof body.error === "string" ? body.error : "Failed to add container");
+      }
       router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to add container");
     } finally {
       setSubmitting(false);
     }
   }
 
   return (
-    <form onSubmit={handleSubmit} className="flex items-end gap-2">
-      <div>
-        <label className="text-xs font-medium text-black/60 dark:text-white/60">
-          Container
-        </label>
-        <select
-          value={containerId}
-          onChange={(e) => setContainerId(e.target.value)}
-          className="mt-1 block rounded-md border border-black/15 dark:border-white/20 bg-transparent px-2 py-1.5 text-sm"
+    <form onSubmit={handleSubmit} className="flex flex-col gap-2">
+      <div className="flex items-end gap-2">
+        <div>
+          <label className="text-xs font-medium text-black/60 dark:text-white/60">
+            Container
+          </label>
+          <select
+            value={selectedContainerId}
+            onChange={(e) => setContainerId(e.target.value)}
+            className="mt-1 block rounded-md border border-black/15 dark:border-white/20 bg-transparent px-2 py-1.5 text-sm"
+          >
+            {availableItems.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+                {c.servingSize != null ? ` (${c.servingSize} ${c.servingUnit ?? ""})` : ""}
+              </option>
+            ))}
+          </select>
+        </div>
+        <button
+          type="submit"
+          disabled={submitting}
+          className="rounded-md bg-foreground text-background px-3 py-1.5 text-sm font-medium disabled:opacity-50"
         >
-          {containerItems.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-              {c.servingSize != null ? ` (${c.servingSize} ${c.servingUnit ?? ""})` : ""}
-            </option>
-          ))}
-        </select>
+          Add to activity
+        </button>
       </div>
-      <button
-        type="submit"
-        disabled={submitting}
-        className="rounded-md bg-foreground text-background px-3 py-1.5 text-sm font-medium disabled:opacity-50"
-      >
-        Add to activity
-      </button>
+      {error && <p className="text-sm text-red-600">{error}</p>}
     </form>
   );
 }
@@ -851,9 +881,15 @@ export default function ContainerInstancesSection({
   packableItems: NutritionItemLite[];
   instances: ContainerInstance[];
 }) {
+  const usedContainerIds = new Set(instances.map((i) => i.container.id));
+
   return (
     <div className="flex flex-col gap-4">
-      <AddContainerForm workoutId={workoutId} containerItems={containerItems} />
+      <AddContainerForm
+        workoutId={workoutId}
+        containerItems={containerItems}
+        usedContainerIds={usedContainerIds}
+      />
 
       {instances.length === 0 ? (
         <p className="text-sm text-black/50 dark:text-white/50">

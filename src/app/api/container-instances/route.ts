@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { Prisma } from "@/generated/prisma/client";
 import { z } from "zod";
 
 const createSchema = z.object({
@@ -14,10 +15,19 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
 
-  const instance = await prisma.containerInstance.create({
-    data: parsed.data,
-    include: { container: true, events: { include: { item: true } } },
-  });
-
-  return NextResponse.json(instance, { status: 201 });
+  try {
+    const instance = await prisma.containerInstance.create({
+      data: parsed.data,
+      include: { container: true, events: { include: { item: true } } },
+    });
+    return NextResponse.json(instance, { status: 201 });
+  } catch (err) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+      return NextResponse.json(
+        { error: "This container is already added to this activity." },
+        { status: 409 }
+      );
+    }
+    throw err;
+  }
 }
