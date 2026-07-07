@@ -61,6 +61,7 @@ function elevationAt(series: ElevationPoint[], distanceM: number): number {
 
 export default function ElevationProfile({ series, markers = [], paceCurve = null }: Props) {
   const [hoverX, setHoverX] = useState<number | null>(null);
+  const [hoveredMarkerId, setHoveredMarkerId] = useState<string | null>(null);
 
   const totalDistanceM = series.length > 0 ? series[series.length - 1].distanceM : 0;
   const elevations = series.map((p) => p.ele);
@@ -191,18 +192,35 @@ export default function ElevationProfile({ series, markers = [], paceCurve = nul
           return (
             <div
               key={m.id}
-              title={m.label}
-              tabIndex={0}
-              className="absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white dark:border-neutral-900 shadow-sm flex items-center justify-center"
-              style={{
-                left: `${leftPct}%`,
-                top: `${topPct}%`,
-                width: 16,
-                height: 16,
-                background: color,
-              }}
+              className="absolute -translate-x-1/2 -translate-y-1/2"
+              style={{ left: `${leftPct}%`, top: `${topPct}%` }}
             >
-              <Icon color="white" size={9} strokeWidth={2.5} />
+              <button
+                type="button"
+                title={m.label}
+                onMouseEnter={() => setHoveredMarkerId(m.id)}
+                onMouseLeave={() => setHoveredMarkerId(null)}
+                onFocus={() => setHoveredMarkerId(m.id)}
+                onBlur={() => setHoveredMarkerId(null)}
+                className="block rounded-full border-2 border-white dark:border-neutral-900 shadow-sm flex items-center justify-center cursor-pointer"
+                style={{ width: 20, height: 20, background: color }}
+              >
+                <Icon color="white" size={9} strokeWidth={2.5} />
+              </button>
+
+              {hoveredMarkerId === m.id &&
+                (() => {
+                  const timeSec = paceCurve ? timeAtDistance(paceCurve, m.distanceM) : null;
+                  return (
+                    <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 rounded-md border border-black/10 dark:border-white/10 bg-background px-2 py-1 text-xs shadow-sm whitespace-nowrap pointer-events-none z-10">
+                      <div>{m.label}</div>
+                      <div className="text-black/50 dark:text-white/50">
+                        {metersToMiles(m.distanceM).toFixed(2)}mi
+                        {timeSec != null ? ` · ${formatDuration(timeSec)}` : ""}
+                      </div>
+                    </div>
+                  );
+                })()}
             </div>
           );
         })}

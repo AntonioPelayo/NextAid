@@ -174,6 +174,7 @@ export default async function WorkoutDetailPage({
             workoutDurationSec={workout.durationSec}
             workoutDistanceM={workout.distanceM}
             paceCurve={paceCurve}
+            markers={nutritionMarkers}
           />
         </div>
       </div>

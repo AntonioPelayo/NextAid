@@ -4,6 +4,8 @@ import { useMemo, useState } from "react";
 import type { FuelingStreamPoint, FuelingTotals } from "@/lib/fuelingMath";
 import { formatDuration } from "@/lib/format";
 import { distanceAtTime, timeAtDistance, type PaceCurvePoint } from "@/lib/routeGeo";
+import { iconAndColorFor } from "@/lib/nutritionIcons";
+import type { ProfileMarker } from "@/components/ElevationProfile";
 
 type Props = {
   continuous: FuelingStreamPoint[];
@@ -12,10 +14,12 @@ type Props = {
   workoutDurationSec: number;
   workoutDistanceM: number;
   paceCurve: PaceCurvePoint[] | null;
+  markers?: ProfileMarker[];
 };
 
 type XAxisMode = "distance" | "time";
 type Pt = { x: number; y: number };
+type IdPt = Pt & { id: string };
 
 const METRICS: {
   key: keyof FuelingTotals;
@@ -107,31 +111,37 @@ export default function FuelingTimeline({
   workoutDurationSec,
   workoutDistanceM,
   paceCurve,
+  markers = [],
 }: Props) {
   const availableMetrics = METRICS.filter((m) => totals[m.key] > 0);
   const defaultKey = availableMetrics[0]?.key ?? "calories";
   const [metricKey, setMetricKey] = useState<keyof FuelingTotals>(defaultKey);
   const [xAxisMode, setXAxisMode] = useState<XAxisMode>("distance");
   const [hoverX, setHoverX] = useState<number | null>(null);
+  const [hoveredMarkerId, setHoveredMarkerId] = useState<string | null>(null);
 
   const metric = METRICS.find((m) => m.key === metricKey) ?? METRICS[0];
   const totalX = xAxisMode === "distance" ? workoutDistanceM : workoutDurationSec;
 
+  const markersById = useMemo(() => new Map(markers.map((m) => [m.id, m])), [markers]);
+
   // Both offsets are already resolved server-side (from the route's real
   // pace curve, not an average-pace ratio), so each point's x is just
   // whichever offset matches the current axis.
-  const continuousPoints = useMemo(() => {
+  const continuousPoints: IdPt[] = useMemo(() => {
     return continuous
       .map((p) => ({
+        id: p.id,
         x: xAxisMode === "distance" ? p.distanceOffsetM : p.timeOffsetSec,
         y: p.runningTotals[metric.key],
       }))
       .sort((a, b) => a.x - b.x);
   }, [continuous, metric.key, xAxisMode]);
 
-  const discretePoints = useMemo(() => {
+  const discretePoints: IdPt[] = useMemo(() => {
     return discrete
       .map((p) => ({
+        id: p.id,
         x: xAxisMode === "distance" ? p.distanceOffsetM : p.timeOffsetSec,
         y: p.runningTotals[metric.key],
       }))
@@ -149,16 +159,19 @@ export default function FuelingTimeline({
   // last-visited continuous point happened to be — so a ramp between two far-
   // apart continuous points (e.g. a fill at the start and a single drink at
   // the very end) still shows as a straight diagonal the whole way, with any
-  // discrete (food) jumps cutting across it as vertical steps.
-  const pathD = useMemo(() => {
+  // discrete (food) jumps cutting across it as vertical steps. Also records
+  // each event's plotted (x, y-after) position for clickable markers.
+  const { pathD, eventPositions } = useMemo(() => {
     const xs = Array.from(
       new Set([...continuousPoints.map((p) => p.x), ...discretePoints.map((p) => p.x)])
     ).sort((a, b) => a - b);
 
     let d = `M ${xScale(0)} ${yScale(0)}`;
     let discY = 0;
+    const eventPositions: { id: string; x: number; y: number }[] = [];
     for (const x of xs) {
       const contY = valueAt(continuousPoints, x, "linear");
+      const contHere = continuousPoints.filter((p) => p.x === x);
       const jumpsHere = discretePoints.filter((p) => p.x === x);
       if (jumpsHere.length > 0) {
         d += ` L ${xScale(x)} ${yScale(discY + contY)}`;
@@ -167,9 +180,11 @@ export default function FuelingTimeline({
       } else {
         d += ` L ${xScale(x)} ${yScale(discY + contY)}`;
       }
+      for (const p of contHere) eventPositions.push({ id: p.id, x, y: discY + contY });
+      for (const p of jumpsHere) eventPositions.push({ id: p.id, x, y: discY + contY });
     }
     d += ` L ${xScale(totalX)} ${yScale(discY + valueAt(continuousPoints, totalX, "linear"))}`;
-    return d;
+    return { pathD: d, eventPositions };
   }, [continuousPoints, discretePoints, totalX, maxY]);
 
   const areaD = `${pathD} L ${xScale(totalX)} ${PAD_TOP + PLOT_H} L ${xScale(0)} ${PAD_TOP + PLOT_H} Z`;
@@ -190,36 +205,32 @@ export default function FuelingTimeline({
     setHoverX(Math.max(PAD_LEFT, Math.min(svgX, WIDTH - PAD_RIGHT)));
   }
 
+  // Cross-converts an x position (in whichever unit is on the current axis)
+  // to both distance and time via the route's real pace curve, falling back
+  // to an average-pace ratio only when the route has no GPS timestamps.
+  function describeX(x: number): { distanceM: number; timeSec: number } {
+    const fraction = totalX > 0 ? x / totalX : 0;
+    const distanceM =
+      xAxisMode === "distance"
+        ? x
+        : paceCurve
+        ? distanceAtTime(paceCurve, x)
+        : fraction * workoutDistanceM;
+    const timeSec =
+      xAxisMode === "time"
+        ? x
+        : paceCurve
+        ? timeAtDistance(paceCurve, x)
+        : fraction * workoutDurationSec;
+    return { distanceM, timeSec };
+  }
+
   const hoverPos = hoverX != null ? ((hoverX - PAD_LEFT) / PLOT_W) * totalX : null;
   const hoverValue =
     hoverPos != null
       ? valueAt(discretePoints, hoverPos, "step") + valueAt(continuousPoints, hoverPos, "linear")
       : null;
-
-  // Cross-convert the hovered position to the other unit via the route's
-  // real pace curve, falling back to an average-pace ratio only when the
-  // route has no GPS timestamps to build a curve from.
-  const hoverFraction = hoverPos != null && totalX > 0 ? hoverPos / totalX : null;
-  const hoverDistanceM =
-    hoverPos == null
-      ? null
-      : xAxisMode === "distance"
-      ? hoverPos
-      : paceCurve
-      ? distanceAtTime(paceCurve, hoverPos)
-      : hoverFraction != null
-      ? hoverFraction * workoutDistanceM
-      : null;
-  const hoverTimeSec =
-    hoverPos == null
-      ? null
-      : xAxisMode === "time"
-      ? hoverPos
-      : paceCurve
-      ? timeAtDistance(paceCurve, hoverPos)
-      : hoverFraction != null
-      ? hoverFraction * workoutDurationSec
-      : null;
+  const hoverDesc = hoverPos != null ? describeX(hoverPos) : null;
 
   return (
     <div className="rounded-lg border border-black/10 dark:border-white/10 p-3">
@@ -356,15 +367,54 @@ export default function FuelingTimeline({
           )}
         </svg>
 
-        {hoverX != null && hoverValue != null && hoverDistanceM != null && hoverTimeSec != null && (
+        {hoverX != null && hoverValue != null && hoverDesc != null && (
           <div
             className="absolute top-1 -translate-x-1/2 rounded-md border border-black/10 dark:border-white/10 bg-background px-2 py-1 text-xs shadow-sm pointer-events-none whitespace-nowrap"
             style={{ left: `${(hoverX / WIDTH) * 100}%` }}
           >
-            {metric.format(hoverValue)} {metric.unit} · {metersToMiles(hoverDistanceM).toFixed(2)} mi ·{" "}
-            {formatDuration(hoverTimeSec)}
+            {metric.format(hoverValue)} {metric.unit} · {metersToMiles(hoverDesc.distanceM).toFixed(2)} mi ·{" "}
+            {formatDuration(hoverDesc.timeSec)}
           </div>
         )}
+
+        {eventPositions.map((p) => {
+          const marker = markersById.get(p.id);
+          if (!marker) return null;
+          const { Icon, color } = iconAndColorFor(marker.category, marker.subtype);
+          const leftPct = (xScale(p.x) / WIDTH) * 100;
+          const topPct = (yScale(p.y) / HEIGHT) * 100;
+          const desc = hoveredMarkerId === p.id ? describeX(p.x) : null;
+          return (
+            <div
+              key={p.id}
+              className="absolute -translate-x-1/2 -translate-y-1/2"
+              style={{ left: `${leftPct}%`, top: `${topPct}%` }}
+            >
+              <button
+                type="button"
+                title={marker.label}
+                onMouseEnter={() => setHoveredMarkerId(p.id)}
+                onMouseLeave={() => setHoveredMarkerId(null)}
+                onFocus={() => setHoveredMarkerId(p.id)}
+                onBlur={() => setHoveredMarkerId(null)}
+                className="block rounded-full border-2 border-white dark:border-neutral-900 shadow-sm flex items-center justify-center cursor-pointer"
+                style={{ width: 20, height: 20, background: color }}
+              >
+                <Icon color="white" size={8} strokeWidth={2.5} />
+              </button>
+
+              {desc != null && (
+                <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 rounded-md border border-black/10 dark:border-white/10 bg-background px-2 py-1 text-xs shadow-sm whitespace-nowrap pointer-events-none z-10">
+                  <div>{marker.label}</div>
+                  <div className="text-black/50 dark:text-white/50">
+                    {metric.format(p.y)} {metric.unit} · {metersToMiles(desc.distanceM).toFixed(2)} mi ·{" "}
+                    {formatDuration(desc.timeSec)}
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
     </div>
   );
