@@ -168,7 +168,8 @@ export default async function WorkoutDetailPage({
         <div className="flex flex-col gap-3">
           <FuelingSummary totals={fueling.totals} perHour={fueling.perHour} perMile={fueling.perMile} />
           <FuelingTimeline
-            cumulative={fueling.cumulative}
+            continuous={fueling.continuous}
+            discrete={fueling.discrete}
             totals={fueling.totals}
             workoutDurationSec={workout.durationSec}
             workoutDistanceM={workout.distanceM}

@@ -1,14 +1,13 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import type { FuelingPoint, FuelingTotals } from "@/lib/fuelingMath";
+import type { FuelingStreamPoint, FuelingTotals } from "@/lib/fuelingMath";
 import { formatDuration } from "@/lib/format";
 import { distanceAtTime, timeAtDistance, type PaceCurvePoint } from "@/lib/routeGeo";
 
-type CumulativePoint = FuelingPoint & { runningTotals: FuelingTotals };
-
 type Props = {
-  cumulative: CumulativePoint[];
+  continuous: FuelingStreamPoint[];
+  discrete: FuelingStreamPoint[];
   totals: FuelingTotals;
   workoutDurationSec: number;
   workoutDistanceM: number;
@@ -16,7 +15,7 @@ type Props = {
 };
 
 type XAxisMode = "distance" | "time";
-type CurveMode = "linear" | "step";
+type Pt = { x: number; y: number };
 
 const METRICS: {
   key: keyof FuelingTotals;
@@ -84,11 +83,10 @@ function xTicks(mode: XAxisMode, totalX: number): number[] {
   return ticks;
 }
 
-// Interpolates the running total between consecutive logged events, either
-// linearly (consumption happens gradually — sipping a bottle, nibbling a
-// bar) or as a step function (treats each log as an instantaneous jump).
-// Both stay at 0 before the first event and flat after the last.
-function valueAt(points: { x: number; y: number }[], x: number, curve: CurveMode): number {
+// Interpolates a stream's running total at x: linearly for continuous
+// (gradual sipping) or as a step for discrete (instantaneous eating). Both
+// stay at 0 before the first point and flat after the last.
+function valueAt(points: Pt[], x: number, curve: "linear" | "step"): number {
   if (points.length === 0 || x <= 0) return 0;
   let prev = { x: 0, y: 0 };
   for (const p of points) {
@@ -103,7 +101,8 @@ function valueAt(points: { x: number; y: number }[], x: number, curve: CurveMode
 }
 
 export default function FuelingTimeline({
-  cumulative,
+  continuous,
+  discrete,
   totals,
   workoutDurationSec,
   workoutDistanceM,
@@ -113,7 +112,6 @@ export default function FuelingTimeline({
   const defaultKey = availableMetrics[0]?.key ?? "calories";
   const [metricKey, setMetricKey] = useState<keyof FuelingTotals>(defaultKey);
   const [xAxisMode, setXAxisMode] = useState<XAxisMode>("distance");
-  const [curveMode, setCurveMode] = useState<CurveMode>("linear");
   const [hoverX, setHoverX] = useState<number | null>(null);
 
   const metric = METRICS.find((m) => m.key === metricKey) ?? METRICS[0];
@@ -122,32 +120,57 @@ export default function FuelingTimeline({
   // Both offsets are already resolved server-side (from the route's real
   // pace curve, not an average-pace ratio), so each point's x is just
   // whichever offset matches the current axis.
-  const points = useMemo(() => {
-    return cumulative.map((p) => ({
-      x: xAxisMode === "distance" ? p.distanceOffsetM : p.timeOffsetSec,
-      y: p.runningTotals[metric.key],
-    }));
-  }, [cumulative, metric.key, xAxisMode]);
+  const continuousPoints = useMemo(() => {
+    return continuous
+      .map((p) => ({
+        x: xAxisMode === "distance" ? p.distanceOffsetM : p.timeOffsetSec,
+        y: p.runningTotals[metric.key],
+      }))
+      .sort((a, b) => a.x - b.x);
+  }, [continuous, metric.key, xAxisMode]);
 
-  const maxY = Math.max(...points.map((p) => p.y), 1);
+  const discretePoints = useMemo(() => {
+    return discrete
+      .map((p) => ({
+        x: xAxisMode === "distance" ? p.distanceOffsetM : p.timeOffsetSec,
+        y: p.runningTotals[metric.key],
+      }))
+      .sort((a, b) => a.x - b.x);
+  }, [discrete, metric.key, xAxisMode]);
+
+  const maxY = Math.max(totals[metric.key], 1);
 
   const xScale = (x: number) => PAD_LEFT + (totalX > 0 ? (x / totalX) * PLOT_W : 0);
   const yScale = (y: number) => PAD_TOP + PLOT_H - (y / maxY) * PLOT_H;
 
+  // Builds one combined line by visiting every x where either stream has a
+  // point. At each vertex, the continuous contribution is the properly
+  // interpolated value at that exact x (via valueAt) — not just whatever the
+  // last-visited continuous point happened to be — so a ramp between two far-
+  // apart continuous points (e.g. a fill at the start and a single drink at
+  // the very end) still shows as a straight diagonal the whole way, with any
+  // discrete (food) jumps cutting across it as vertical steps.
   const pathD = useMemo(() => {
+    const xs = Array.from(
+      new Set([...continuousPoints.map((p) => p.x), ...discretePoints.map((p) => p.x)])
+    ).sort((a, b) => a - b);
+
     let d = `M ${xScale(0)} ${yScale(0)}`;
-    let prevY = 0;
-    for (const p of points) {
-      if (curveMode === "step") {
-        d += ` L ${xScale(p.x)} ${yScale(prevY)} L ${xScale(p.x)} ${yScale(p.y)}`;
+    let discY = 0;
+    for (const x of xs) {
+      const contY = valueAt(continuousPoints, x, "linear");
+      const jumpsHere = discretePoints.filter((p) => p.x === x);
+      if (jumpsHere.length > 0) {
+        d += ` L ${xScale(x)} ${yScale(discY + contY)}`;
+        discY = jumpsHere[jumpsHere.length - 1].y;
+        d += ` L ${xScale(x)} ${yScale(discY + contY)}`;
       } else {
-        d += ` L ${xScale(p.x)} ${yScale(p.y)}`;
+        d += ` L ${xScale(x)} ${yScale(discY + contY)}`;
       }
-      prevY = p.y;
     }
-    d += ` L ${xScale(totalX)} ${yScale(prevY)}`;
+    d += ` L ${xScale(totalX)} ${yScale(discY + valueAt(continuousPoints, totalX, "linear"))}`;
     return d;
-  }, [points, totalX, maxY, curveMode]);
+  }, [continuousPoints, discretePoints, totalX, maxY]);
 
   const areaD = `${pathD} L ${xScale(totalX)} ${PAD_TOP + PLOT_H} L ${xScale(0)} ${PAD_TOP + PLOT_H} Z`;
 
@@ -168,7 +191,10 @@ export default function FuelingTimeline({
   }
 
   const hoverPos = hoverX != null ? ((hoverX - PAD_LEFT) / PLOT_W) * totalX : null;
-  const hoverValue = hoverPos != null ? valueAt(points, hoverPos, curveMode) : null;
+  const hoverValue =
+    hoverPos != null
+      ? valueAt(discretePoints, hoverPos, "step") + valueAt(continuousPoints, hoverPos, "linear")
+      : null;
 
   // Cross-convert the hovered position to the other unit via the route's
   // real pace curve, falling back to an average-pace ratio only when the
@@ -213,37 +239,20 @@ export default function FuelingTimeline({
             </button>
           ))}
         </div>
-        <div className="flex flex-wrap gap-1.5">
-          <div className="flex gap-1.5">
-            {(["linear", "step"] as const).map((mode) => (
-              <button
-                key={mode}
-                onClick={() => setCurveMode(mode)}
-                className={`rounded-md px-2.5 py-1 text-xs font-medium ${
-                  curveMode === mode
-                    ? "bg-foreground text-background"
-                    : "border border-black/15 dark:border-white/20 text-black/60 dark:text-white/60"
-                }`}
-              >
-                {mode === "linear" ? "Smooth" : "Step"}
-              </button>
-            ))}
-          </div>
-          <div className="flex gap-1.5">
-            {(["distance", "time"] as const).map((mode) => (
-              <button
-                key={mode}
-                onClick={() => setXAxisMode(mode)}
-                className={`rounded-md px-2.5 py-1 text-xs font-medium ${
-                  xAxisMode === mode
-                    ? "bg-foreground text-background"
-                    : "border border-black/15 dark:border-white/20 text-black/60 dark:text-white/60"
-                }`}
-              >
-                {mode === "distance" ? "Distance" : "Time"}
-              </button>
-            ))}
-          </div>
+        <div className="flex gap-1.5">
+          {(["distance", "time"] as const).map((mode) => (
+            <button
+              key={mode}
+              onClick={() => setXAxisMode(mode)}
+              className={`rounded-md px-2.5 py-1 text-xs font-medium ${
+                xAxisMode === mode
+                  ? "bg-foreground text-background"
+                  : "border border-black/15 dark:border-white/20 text-black/60 dark:text-white/60"
+              }`}
+            >
+              {mode === "distance" ? "Distance" : "Time"}
+            </button>
+          ))}
         </div>
       </div>
 

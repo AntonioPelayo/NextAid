@@ -11,11 +11,12 @@ export type FuelingTotals = {
 
 // Both offsets are always resolved (never null) by computeFuelingSummary,
 // using the route's real pace curve rather than an average-pace guess.
-export type FuelingPoint = {
+export type FuelingStreamPoint = {
   id: string;
   timeOffsetSec: number;
   distanceOffsetM: number;
-} & FuelingTotals;
+  runningTotals: FuelingTotals; // cumulative within this stream only
+};
 
 type RawFuelingPoint = {
   id: string;
@@ -24,11 +25,16 @@ type RawFuelingPoint = {
 } & FuelingTotals;
 
 export type FuelingSummaryResult = {
-  points: FuelingPoint[]; // sorted by resolved distance offset, running totals not yet applied
-  cumulative: (FuelingPoint & { runningTotals: FuelingTotals })[];
   totals: FuelingTotals;
   perHour: FuelingTotals;
   perMile: FuelingTotals;
+  // Liquid intake (direct hydration entries, container fills/drinks) — sipping
+  // is gradual, so this is meant to be rendered as a smooth ramp between
+  // fill/drink points rather than instant jumps.
+  continuous: FuelingStreamPoint[];
+  // Food intake (direct food entries, container eats) — eating happens at a
+  // moment in time, so this is meant to be rendered as instant steps.
+  discrete: FuelingStreamPoint[];
 };
 
 type LogEntryItem = {
@@ -80,12 +86,13 @@ export function computeFuelingSummary(
   workoutDistanceM: number,
   paceCurve: PaceCurvePoint[] | null
 ): FuelingSummaryResult {
-  const points: RawFuelingPoint[] = [];
+  const continuousRaw: RawFuelingPoint[] = [];
+  const discreteRaw: RawFuelingPoint[] = [];
 
   for (const entry of logEntries) {
     if (entry.item.category === "CONTAINER") continue;
     const item = entry.item;
-    points.push({
+    const point: RawFuelingPoint = {
       id: `log-${entry.id}`,
       timeOffsetSec: entry.timeOffsetSec,
       distanceOffsetM: entry.distanceOffsetM,
@@ -94,17 +101,33 @@ export function computeFuelingSummary(
       sodiumMg: (item.sodiumMg ?? 0) * entry.quantity,
       caffeineMg: (item.caffeineMg ?? 0) * entry.quantity,
       waterMl: waterMlFromDirectEntry(entry),
-    });
+    };
+    (item.category === "HYDRATION" ? continuousRaw : discreteRaw).push(point);
   }
 
   for (const instance of containerInstances) {
     const eventsById = new Map(instance.events.map((e) => [e.id, e]));
 
     if (instance.container.carryMode === "LIQUID") {
+      // FILL events don't themselves consume anything, but they anchor where
+      // gradual sipping can start from. Without them, a smooth ramp would
+      // wrongly assume drinking began at the workout start (or whatever
+      // unrelated event happened to precede it) instead of when the bottle
+      // was actually filled.
+      for (const event of instance.events) {
+        if (event.type !== "FILL") continue;
+        continuousRaw.push({
+          id: `fill-${event.id}`,
+          timeOffsetSec: event.timeOffsetSec,
+          distanceOffsetM: event.distanceOffsetM,
+          ...ZERO_TOTALS,
+        });
+      }
+
       const state = computeContainerState(instance.events);
       for (const drink of state.drinkConsumption) {
         const event = eventsById.get(drink.eventId);
-        points.push({
+        continuousRaw.push({
           id: `event-${drink.eventId}`,
           timeOffsetSec: event?.timeOffsetSec ?? null,
           distanceOffsetM: event?.distanceOffsetM ?? null,
@@ -119,7 +142,7 @@ export function computeFuelingSummary(
       const state = computeSolidInventoryState(instance.events);
       for (const eat of state.eatConsumption) {
         const event = eventsById.get(eat.eventId);
-        points.push({
+        discreteRaw.push({
           id: `event-${eat.eventId}`,
           timeOffsetSec: event?.timeOffsetSec ?? null,
           distanceOffsetM: event?.distanceOffsetM ?? null,
@@ -139,7 +162,9 @@ export function computeFuelingSummary(
   // in the activity — and vice versa — even where pace varied (hills, aid
   // stations, fatigue). Average pace is only a fallback for routes with no
   // GPS timestamps to build a curve from.
-  function resolveOffsets(point: RawFuelingPoint): FuelingPoint {
+  function resolveOffsets(
+    point: RawFuelingPoint
+  ): { id: string; timeOffsetSec: number; distanceOffsetM: number } & FuelingTotals {
     let distanceOffsetM = point.distanceOffsetM;
     let timeOffsetSec = point.timeOffsetSec;
 
@@ -161,15 +186,30 @@ export function computeFuelingSummary(
     return { ...point, distanceOffsetM: distanceOffsetM ?? 0, timeOffsetSec: timeOffsetSec ?? 0 };
   }
 
-  const resolvedPoints = points.map(resolveOffsets);
-  resolvedPoints.sort((a, b) => a.distanceOffsetM - b.distanceOffsetM);
+  function buildStream(raw: RawFuelingPoint[]): FuelingStreamPoint[] {
+    const resolved = raw.map(resolveOffsets);
+    resolved.sort((a, b) => a.distanceOffsetM - b.distanceOffsetM);
+
+    const totals: FuelingTotals = { ...ZERO_TOTALS };
+    const out: FuelingStreamPoint[] = [];
+    for (const point of resolved) {
+      addInto(totals, point);
+      out.push({
+        id: point.id,
+        timeOffsetSec: point.timeOffsetSec,
+        distanceOffsetM: point.distanceOffsetM,
+        runningTotals: { ...totals },
+      });
+    }
+    return out;
+  }
+
+  const continuous = buildStream(continuousRaw);
+  const discrete = buildStream(discreteRaw);
 
   const totals: FuelingTotals = { ...ZERO_TOTALS };
-  const cumulative: (FuelingPoint & { runningTotals: FuelingTotals })[] = [];
-  for (const point of resolvedPoints) {
-    addInto(totals, point);
-    cumulative.push({ ...point, runningTotals: { ...totals } });
-  }
+  if (continuous.length > 0) addInto(totals, continuous[continuous.length - 1].runningTotals);
+  if (discrete.length > 0) addInto(totals, discrete[discrete.length - 1].runningTotals);
 
   const hours = workoutDurationSec / 3600;
   const miles = workoutDistanceM / 1609.344;
@@ -196,5 +236,5 @@ export function computeFuelingSummary(
         }
       : { ...ZERO_TOTALS };
 
-  return { points: resolvedPoints, cumulative, totals, perHour, perMile };
+  return { totals, perHour, perMile, continuous, discrete };
 }
