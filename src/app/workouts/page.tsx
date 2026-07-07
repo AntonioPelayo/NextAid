@@ -1,8 +1,7 @@
-import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import type { Workout } from "@/generated/prisma/client";
-import { formatDistance, formatDuration } from "@/lib/format";
 import WorkoutUploader from "@/components/WorkoutUploader";
+import WorkoutRow from "@/components/WorkoutRow";
 
 type WorkoutListItem = Pick<
   Workout,
@@ -42,23 +41,7 @@ export default async function WorkoutsPage() {
       ) : (
         <ul className="flex flex-col divide-y divide-black/10 dark:divide-white/10 border border-black/10 dark:border-white/10 rounded-lg overflow-hidden">
           {workouts.map((w: WorkoutListItem) => (
-            <li key={w.id}>
-              <Link
-                href={`/workouts/${w.id}`}
-                className="flex items-center justify-between px-4 py-3 hover:bg-black/5 dark:hover:bg-white/5"
-              >
-                <div>
-                  <p className="font-medium">{w.name}</p>
-                  <p className="text-xs text-black/50 dark:text-white/50">
-                    {(w.startedAt ?? w.uploadedAt).toLocaleDateString()}
-                  </p>
-                </div>
-                <div className="text-sm text-black/70 dark:text-white/70 text-right">
-                  <p>{formatDistance(w.distanceM)}</p>
-                  <p>{formatDuration(w.durationSec)}</p>
-                </div>
-              </Link>
-            </li>
+            <WorkoutRow key={w.id} workout={w} />
           ))}
         </ul>
       )}
