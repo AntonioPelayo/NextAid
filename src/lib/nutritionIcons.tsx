@@ -6,10 +6,11 @@ import {
   Box,
   Sandwich,
   UtensilsCrossed,
+  Flag,
   type LucideIcon,
 } from "lucide-react";
 
-export type NutritionCategory = "FOOD" | "HYDRATION";
+export type NutritionCategory = "FOOD" | "HYDRATION" | "AID_STATION";
 
 // Icon and color choices here are placeholders — the plan is to let users
 // pick their own icon/color per nutrition item from the nutrition page
@@ -31,12 +32,17 @@ const HYDRATION_SUBTYPE_COLOR: Record<string, string> = {
 };
 const HYDRATION_DEFAULT_COLOR = "#64748b";
 
+const AID_STATION_COLOR = "#dc2626";
+
 export function iconAndColorFor(
   category: NutritionCategory,
   subtype: string
 ): { Icon: LucideIcon; color: string } {
   if (category === "FOOD") {
     return { Icon: FOOD_SUBTYPE_ICON[subtype] ?? UtensilsCrossed, color: FOOD_COLOR };
+  }
+  if (category === "AID_STATION") {
+    return { Icon: Flag, color: AID_STATION_COLOR };
   }
   return { Icon: Droplet, color: HYDRATION_SUBTYPE_COLOR[subtype] ?? HYDRATION_DEFAULT_COLOR };
 }

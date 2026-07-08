@@ -12,6 +12,7 @@ export const dynamic = "force-dynamic";
 
 export default async function WorkoutsPage() {
   const workouts = await prisma.workout.findMany({
+    where: { kind: "ACTIVITY" },
     orderBy: { uploadedAt: "desc" },
     select: {
       id: true,

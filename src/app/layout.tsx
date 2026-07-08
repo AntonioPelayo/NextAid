@@ -37,6 +37,9 @@ export default function RootLayout({
             <Link href="/workouts" className="text-sm hover:underline">
               Workouts
             </Link>
+            <Link href="/plans" className="text-sm hover:underline">
+              Plans
+            </Link>
             <Link href="/nutrition" className="text-sm hover:underline">
               Nutrition
             </Link>

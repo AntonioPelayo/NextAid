@@ -3,7 +3,11 @@
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 
-export default function WorkoutUploader() {
+export default function WorkoutUploader({
+  kind = "ACTIVITY",
+}: {
+  kind?: "ACTIVITY" | "PLAN";
+}) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -26,6 +30,7 @@ export default function WorkoutUploader() {
       for (const file of gpxFiles) {
         const formData = new FormData();
         formData.append("file", file);
+        formData.append("kind", kind);
         const res = await fetch("/api/workouts", {
           method: "POST",
           body: formData,

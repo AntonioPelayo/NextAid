@@ -12,9 +12,15 @@ datasource db {
   provider = "sqlite"
 }
 
+enum WorkoutKind {
+  ACTIVITY // a completed, logged activity
+  PLAN // a route planned ahead of an activity (e.g. race nutrition planning)
+}
+
 model Workout {
   id                 String              @id @default(cuid())
   name               String
+  kind               WorkoutKind         @default(ACTIVITY)
   sourceType         String              @default("gpx")
   points             String // JSON-encoded array of {lat, lon, ele, time}
   distanceM          Float
@@ -23,6 +29,21 @@ model Workout {
   uploadedAt         DateTime            @default(now())
   logEntries         LogEntry[]
   containerInstances ContainerInstance[]
+  aidStations        AidStation[]
+}
+
+model AidStation {
+  id              String   @id @default(cuid())
+  workout         Workout  @relation(fields: [workoutId], references: [id], onDelete: Cascade)
+  workoutId       String
+  distanceOffsetM Float
+  name            String // free text: "Aid Station 1", "Water drop", "Bag drop", etc.
+  waterOnly       Boolean  @default(false) // water-only stop, as opposed to a full aid station
+  hasDropBag      Boolean  @default(false)
+  crewAccessible  Boolean  @default(false)
+  cutoffTimeSec   Int? // elapsed seconds from race start by which runners must leave
+  notes           String?
+  createdAt       DateTime @default(now())
 }
 
 enum NutritionCategory {

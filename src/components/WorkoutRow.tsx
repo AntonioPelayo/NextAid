@@ -15,7 +15,13 @@ type WorkoutListItem = {
   uploadedAt: Date;
 };
 
-export default function WorkoutRow({ workout }: { workout: WorkoutListItem }) {
+export default function WorkoutRow({
+  workout,
+  basePath = "/workouts",
+}: {
+  workout: WorkoutListItem;
+  basePath?: string;
+}) {
   const router = useRouter();
   const [isEditing, setIsEditing] = useState(false);
   const [value, setValue] = useState(workout.name);
@@ -79,7 +85,7 @@ export default function WorkoutRow({ workout }: { workout: WorkoutListItem }) {
   return (
     <li className="flex items-center justify-between px-4 py-3 hover:bg-black/5 dark:hover:bg-white/5">
       <Link
-        href={`/workouts/${workout.id}`}
+        href={`${basePath}/${workout.id}`}
         className="flex flex-1 items-center justify-between gap-4"
       >
         <div>

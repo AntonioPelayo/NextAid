@@ -20,6 +20,7 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   const formData = await req.formData();
   const file = formData.get("file");
+  const kind = formData.get("kind") === "PLAN" ? "PLAN" : "ACTIVITY";
 
   if (!(file instanceof File)) {
     return NextResponse.json({ error: "No file provided" }, { status: 400 });
@@ -47,6 +48,7 @@ export async function POST(req: NextRequest) {
   const workout = await prisma.workout.create({
     data: {
       name: file.name.replace(/\.gpx$/i, ""),
+      kind,
       sourceType: "gpx",
       points: JSON.stringify(parsed.points),
       distanceM: parsed.distanceM,
