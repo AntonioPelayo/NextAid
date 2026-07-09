@@ -420,7 +420,7 @@ export default function NutritionItemManager({
       </div>
 
       <div className="flex flex-col gap-3">
-        <ItemForm category={active} />
+        <ItemForm key={active} category={active} />
         <ItemList items={items.filter((i) => i.category === active)} />
       </div>
     </div>
