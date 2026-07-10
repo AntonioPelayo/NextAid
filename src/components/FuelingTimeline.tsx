@@ -6,6 +6,7 @@ import { formatDuration } from "@/lib/format";
 import { distanceAtTime, timeAtDistance, type PaceCurvePoint } from "@/lib/routeGeo";
 import { iconAndColorFor } from "@/lib/nutritionIcons";
 import type { ProfileMarker } from "@/components/ElevationProfile";
+import { useWorkoutHover } from "@/components/WorkoutHoverContext";
 
 type Props = {
   continuous: FuelingStreamPoint[];
@@ -117,7 +118,7 @@ export default function FuelingTimeline({
   const defaultKey = availableMetrics[0]?.key ?? "calories";
   const [metricKey, setMetricKey] = useState<keyof FuelingTotals>(defaultKey);
   const [xAxisMode, setXAxisMode] = useState<XAxisMode>("distance");
-  const [hoverX, setHoverX] = useState<number | null>(null);
+  const { hoveredDistanceM, setHoveredDistanceM } = useWorkoutHover();
   const [hoveredMarkerId, setHoveredMarkerId] = useState<string | null>(null);
 
   const metric = METRICS.find((m) => m.key === metricKey) ?? METRICS[0];
@@ -202,7 +203,9 @@ export default function FuelingTimeline({
   function handlePointerMove(e: React.PointerEvent<SVGSVGElement>) {
     const rect = e.currentTarget.getBoundingClientRect();
     const svgX = ((e.clientX - rect.left) / rect.width) * WIDTH;
-    setHoverX(Math.max(PAD_LEFT, Math.min(svgX, WIDTH - PAD_RIGHT)));
+    const clampedX = Math.max(PAD_LEFT, Math.min(svgX, WIDTH - PAD_RIGHT));
+    const axisX = ((clampedX - PAD_LEFT) / PLOT_W) * totalX;
+    setHoveredDistanceM(describeX(axisX).distanceM);
   }
 
   // Cross-converts an x position (in whichever unit is on the current axis)
@@ -225,7 +228,17 @@ export default function FuelingTimeline({
     return { distanceM, timeSec };
   }
 
-  const hoverPos = hoverX != null ? ((hoverX - PAD_LEFT) / PLOT_W) * totalX : null;
+  // Reverse of describeX: converts a shared hover distance back into an x
+  // position in whichever unit is on the current axis, so hover state set by
+  // the map or elevation profile (always distance-keyed) can be plotted here.
+  function axisXForDistance(distanceM: number): number {
+    if (xAxisMode === "distance") return distanceM;
+    if (paceCurve) return timeAtDistance(paceCurve, distanceM);
+    return workoutDistanceM > 0 ? (distanceM / workoutDistanceM) * workoutDurationSec : 0;
+  }
+
+  const hoverPos = hoveredDistanceM != null ? axisXForDistance(hoveredDistanceM) : null;
+  const hoverX = hoverPos != null ? xScale(hoverPos) : null;
   const hoverValue =
     hoverPos != null
       ? valueAt(discretePoints, hoverPos, "step") + valueAt(continuousPoints, hoverPos, "linear")
@@ -273,7 +286,7 @@ export default function FuelingTimeline({
           className="w-full block"
           style={{ aspectRatio: `${WIDTH} / ${HEIGHT}` }}
           onPointerMove={handlePointerMove}
-          onPointerLeave={() => setHoverX(null)}
+          onPointerLeave={() => setHoveredDistanceM(null)}
         >
           <line
             x1={PAD_LEFT}

@@ -3,10 +3,12 @@
 import "leaflet/dist/leaflet.css";
 import { MapContainer, TileLayer, Polyline, CircleMarker, Marker, Popup, useMap } from "react-leaflet";
 import { useEffect, useMemo } from "react";
-import { divIcon, type LatLngExpression, type LatLngBoundsExpression } from "leaflet";
+import { divIcon, type LatLng, type LatLngExpression, type LatLngBoundsExpression } from "leaflet";
 import { renderToStaticMarkup } from "react-dom/server";
 import { iconAndColorFor, type NutritionCategory } from "@/lib/nutritionIcons";
 import { formatDistance, formatDuration } from "@/lib/format";
+import { pointAtDistance, type RoutePoint } from "@/lib/routeGeo";
+import { useWorkoutHover } from "@/components/WorkoutHoverContext";
 
 export type NutritionMarker = {
   id: string;
@@ -23,7 +25,29 @@ export type NutritionMarker = {
 type Props = {
   points: { lat: number; lon: number }[];
   markers?: NutritionMarker[];
+  /** Cumulative distance in meters at each point, parallel to `points`. Enables syncing the hover marker with the elevation/fueling charts. */
+  distances?: number[];
 };
+
+/** Finds the route point index nearest a given lat/lng, for translating map hover into a distance offset. */
+function nearestDistanceM(
+  latlng: LatLng,
+  points: { lat: number; lon: number }[],
+  distances: number[]
+): number | null {
+  let bestIdx = -1;
+  let bestDistSq = Infinity;
+  for (let i = 0; i < points.length; i++) {
+    const dLat = points[i].lat - latlng.lat;
+    const dLon = points[i].lon - latlng.lng;
+    const distSq = dLat * dLat + dLon * dLon;
+    if (distSq < bestDistSq) {
+      bestDistSq = distSq;
+      bestIdx = i;
+    }
+  }
+  return bestIdx >= 0 ? distances[bestIdx] : null;
+}
 
 function nutritionDivIcon(category: NutritionCategory, subtype: string) {
   const { Icon, color } = iconAndColorFor(category, subtype);
@@ -61,7 +85,9 @@ function FitBounds({ bounds }: { bounds: LatLngBoundsExpression }) {
   return null;
 }
 
-export default function RouteMap({ points, markers = [] }: Props) {
+export default function RouteMap({ points, markers = [], distances }: Props) {
+  const { hoveredDistanceM, setHoveredDistanceM } = useWorkoutHover();
+
   const iconCache = useMemo(() => {
     const cache = new Map<string, ReturnType<typeof nutritionDivIcon>>();
     for (const m of markers) {
@@ -70,6 +96,11 @@ export default function RouteMap({ points, markers = [] }: Props) {
     }
     return cache;
   }, [markers]);
+
+  const hoverPoint = useMemo(() => {
+    if (hoveredDistanceM == null || !distances || distances.length !== points.length) return null;
+    return pointAtDistance(points as RoutePoint[], distances, hoveredDistanceM);
+  }, [hoveredDistanceM, distances, points]);
 
   if (points.length === 0) {
     return (
@@ -96,9 +127,31 @@ export default function RouteMap({ points, markers = [] }: Props) {
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
         />
-        <Polyline positions={positions} pathOptions={{ color: "#2563eb", weight: 4 }} />
+        <Polyline
+          positions={positions}
+          pathOptions={{ color: "#2563eb", weight: 4 }}
+          eventHandlers={
+            distances
+              ? {
+                  mousemove: (e) => {
+                    const d = nearestDistanceM(e.latlng, points, distances);
+                    if (d != null) setHoveredDistanceM(d);
+                  },
+                  mouseout: () => setHoveredDistanceM(null),
+                }
+              : undefined
+          }
+        />
         <CircleMarker center={start} radius={6} pathOptions={{ color: "#16a34a", fillOpacity: 1 }} />
         <CircleMarker center={end} radius={6} pathOptions={{ color: "#dc2626", fillOpacity: 1 }} />
+        {hoverPoint && (
+          <CircleMarker
+            center={[hoverPoint.lat, hoverPoint.lon]}
+            radius={8}
+            pathOptions={{ color: "#f59e0b", fillColor: "#f59e0b", fillOpacity: 1, weight: 2 }}
+            interactive={false}
+          />
+        )}
         {markers.map((m) => (
           <Marker
             key={m.id}

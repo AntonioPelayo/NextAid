@@ -18,6 +18,7 @@ import ElevationProfile from "@/components/ElevationProfile";
 import WorkoutNameEditor from "@/components/WorkoutNameEditor";
 import FuelingSummary from "@/components/FuelingSummary";
 import FuelingTimeline from "@/components/FuelingTimeline";
+import { WorkoutHoverProvider } from "@/components/WorkoutHoverContext";
 
 export const dynamic = "force-dynamic";
 
@@ -159,25 +160,27 @@ export default async function WorkoutDetailPage({
         </p>
       </div>
 
-      <RouteMap points={points} markers={nutritionMarkers} />
+      <WorkoutHoverProvider>
+        <RouteMap points={points} markers={nutritionMarkers} distances={distances} />
 
-      <ElevationProfile series={elevationSeries} markers={nutritionMarkers} paceCurve={paceCurve} />
+        <ElevationProfile series={elevationSeries} markers={nutritionMarkers} paceCurve={paceCurve} />
 
-      <div>
-        <h2 className="text-lg font-medium mb-3">Fueling</h2>
-        <div className="flex flex-col gap-3">
-          <FuelingSummary totals={fueling.totals} perHour={fueling.perHour} perMile={fueling.perMile} />
-          <FuelingTimeline
-            continuous={fueling.continuous}
-            discrete={fueling.discrete}
-            totals={fueling.totals}
-            workoutDurationSec={workout.durationSec}
-            workoutDistanceM={workout.distanceM}
-            paceCurve={paceCurve}
-            markers={nutritionMarkers}
-          />
+        <div>
+          <h2 className="text-lg font-medium mb-3">Fueling</h2>
+          <div className="flex flex-col gap-3">
+            <FuelingSummary totals={fueling.totals} perHour={fueling.perHour} perMile={fueling.perMile} />
+            <FuelingTimeline
+              continuous={fueling.continuous}
+              discrete={fueling.discrete}
+              totals={fueling.totals}
+              workoutDurationSec={workout.durationSec}
+              workoutDistanceM={workout.distanceM}
+              paceCurve={paceCurve}
+              markers={nutritionMarkers}
+            />
+          </div>
         </div>
-      </div>
+      </WorkoutHoverProvider>
 
       <div className="grid gap-8 md:grid-cols-2">
         <div>

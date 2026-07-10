@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { iconAndColorFor, type NutritionCategory } from "@/lib/nutritionIcons";
 import { timeAtDistance, type PaceCurvePoint } from "@/lib/routeGeo";
 import { formatDuration } from "@/lib/format";
+import { useWorkoutHover } from "@/components/WorkoutHoverContext";
 
 export type ElevationPoint = { distanceM: number; ele: number };
 
@@ -60,7 +61,7 @@ function elevationAt(series: ElevationPoint[], distanceM: number): number {
 }
 
 export default function ElevationProfile({ series, markers = [], paceCurve = null }: Props) {
-  const [hoverX, setHoverX] = useState<number | null>(null);
+  const { hoveredDistanceM, setHoveredDistanceM } = useWorkoutHover();
   const [hoveredMarkerId, setHoveredMarkerId] = useState<string | null>(null);
 
   const totalDistanceM = series.length > 0 ? series[series.length - 1].distanceM : 0;
@@ -99,11 +100,13 @@ export default function ElevationProfile({ series, markers = [], paceCurve = nul
   function handlePointerMove(e: React.PointerEvent<SVGSVGElement>) {
     const rect = e.currentTarget.getBoundingClientRect();
     const svgX = ((e.clientX - rect.left) / rect.width) * WIDTH;
-    setHoverX(Math.max(PAD_LEFT, Math.min(svgX, WIDTH - PAD_RIGHT)));
+    const clampedX = Math.max(PAD_LEFT, Math.min(svgX, WIDTH - PAD_RIGHT));
+    setHoveredDistanceM(((clampedX - PAD_LEFT) / PLOT_W) * totalDistanceM);
   }
 
   const hoverDistanceM =
-    hoverX != null ? ((hoverX - PAD_LEFT) / PLOT_W) * totalDistanceM : null;
+    hoveredDistanceM != null ? Math.max(0, Math.min(hoveredDistanceM, totalDistanceM)) : null;
+  const hoverX = hoverDistanceM != null ? xScale(hoverDistanceM) : null;
   const hoverEle = hoverDistanceM != null ? elevationAt(series, hoverDistanceM) : null;
   const hoverTimeSec =
     hoverDistanceM != null && paceCurve ? timeAtDistance(paceCurve, hoverDistanceM) : null;
@@ -116,7 +119,7 @@ export default function ElevationProfile({ series, markers = [], paceCurve = nul
           className="w-full block"
           style={{ aspectRatio: `${WIDTH} / ${HEIGHT}` }}
           onPointerMove={handlePointerMove}
-          onPointerLeave={() => setHoverX(null)}
+          onPointerLeave={() => setHoveredDistanceM(null)}
         >
           {eleTicks.map((tick) => (
             <g key={tick}>
