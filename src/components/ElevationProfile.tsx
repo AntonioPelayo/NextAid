@@ -61,7 +61,7 @@ function elevationAt(series: ElevationPoint[], distanceM: number): number {
 }
 
 export default function ElevationProfile({ series, markers = [], paceCurve = null }: Props) {
-  const { hoveredDistanceM, setHoveredDistanceM } = useWorkoutHover();
+  const { displayDistanceM, setHoveredDistanceM, pinnedDistanceM, togglePinnedDistanceM } = useWorkoutHover();
   const [hoveredMarkerId, setHoveredMarkerId] = useState<string | null>(null);
 
   const totalDistanceM = series.length > 0 ? series[series.length - 1].distanceM : 0;
@@ -97,15 +97,22 @@ export default function ElevationProfile({ series, markers = [], paceCurve = nul
     );
   }
 
-  function handlePointerMove(e: React.PointerEvent<SVGSVGElement>) {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const svgX = ((e.clientX - rect.left) / rect.width) * WIDTH;
+  function distanceAtSvgX(clientX: number, rect: DOMRect): number {
+    const svgX = ((clientX - rect.left) / rect.width) * WIDTH;
     const clampedX = Math.max(PAD_LEFT, Math.min(svgX, WIDTH - PAD_RIGHT));
-    setHoveredDistanceM(((clampedX - PAD_LEFT) / PLOT_W) * totalDistanceM);
+    return ((clampedX - PAD_LEFT) / PLOT_W) * totalDistanceM;
+  }
+
+  function handlePointerMove(e: React.PointerEvent<SVGSVGElement>) {
+    setHoveredDistanceM(distanceAtSvgX(e.clientX, e.currentTarget.getBoundingClientRect()));
+  }
+
+  function handleClick(e: React.MouseEvent<SVGSVGElement>) {
+    togglePinnedDistanceM(distanceAtSvgX(e.clientX, e.currentTarget.getBoundingClientRect()));
   }
 
   const hoverDistanceM =
-    hoveredDistanceM != null ? Math.max(0, Math.min(hoveredDistanceM, totalDistanceM)) : null;
+    displayDistanceM != null ? Math.max(0, Math.min(displayDistanceM, totalDistanceM)) : null;
   const hoverX = hoverDistanceM != null ? xScale(hoverDistanceM) : null;
   const hoverEle = hoverDistanceM != null ? elevationAt(series, hoverDistanceM) : null;
   const hoverTimeSec =
@@ -116,10 +123,11 @@ export default function ElevationProfile({ series, markers = [], paceCurve = nul
       <div className="relative">
         <svg
           viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-          className="w-full block"
+          className="w-full block cursor-pointer"
           style={{ aspectRatio: `${WIDTH} / ${HEIGHT}` }}
           onPointerMove={handlePointerMove}
           onPointerLeave={() => setHoveredDistanceM(null)}
+          onClick={handleClick}
         >
           {eleTicks.map((tick) => (
             <g key={tick}>
@@ -185,6 +193,16 @@ export default function ElevationProfile({ series, markers = [], paceCurve = nul
             {Math.round(metersToFeet(hoverEle))}ft · {metersToMiles(hoverDistanceM).toFixed(2)}mi
             {hoverTimeSec != null ? ` · ${formatDuration(hoverTimeSec)}` : ""}
           </div>
+        )}
+
+        {pinnedDistanceM != null && (
+          <button
+            type="button"
+            onClick={() => togglePinnedDistanceM(pinnedDistanceM)}
+            className="absolute top-1 right-1 z-10 rounded-md border border-black/10 dark:border-white/10 bg-background px-1.5 py-0.5 text-[10px] text-black/50 dark:text-white/50 hover:text-black/80 dark:hover:text-white/80"
+          >
+            Unpin ×
+          </button>
         )}
 
         {markers.map((m) => {

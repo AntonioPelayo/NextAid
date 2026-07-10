@@ -86,7 +86,7 @@ function FitBounds({ bounds }: { bounds: LatLngBoundsExpression }) {
 }
 
 export default function RouteMap({ points, markers = [], distances }: Props) {
-  const { hoveredDistanceM, setHoveredDistanceM } = useWorkoutHover();
+  const { displayDistanceM, setHoveredDistanceM, togglePinnedDistanceM } = useWorkoutHover();
 
   const iconCache = useMemo(() => {
     const cache = new Map<string, ReturnType<typeof nutritionDivIcon>>();
@@ -98,9 +98,30 @@ export default function RouteMap({ points, markers = [], distances }: Props) {
   }, [markers]);
 
   const hoverPoint = useMemo(() => {
-    if (hoveredDistanceM == null || !distances || distances.length !== points.length) return null;
-    return pointAtDistance(points as RoutePoint[], distances, hoveredDistanceM);
-  }, [hoveredDistanceM, distances, points]);
+    if (displayDistanceM == null || !distances || distances.length !== points.length) return null;
+    return pointAtDistance(points as RoutePoint[], distances, displayDistanceM);
+  }, [displayDistanceM, distances, points]);
+
+  // Memoized on `points` (not recomputed on every hover-driven re-render) so
+  // the FitBounds effect below, which depends on `bounds`, doesn't re-run
+  // (and reset the user's zoom/pan) every time the hover point changes.
+  const positions: LatLngExpression[] = useMemo(() => points.map((p) => [p.lat, p.lon]), [points]);
+  const bounds: LatLngBoundsExpression = positions as LatLngBoundsExpression;
+
+  const polylineEventHandlers = useMemo(() => {
+    if (!distances) return undefined;
+    return {
+      mousemove: (e: { latlng: LatLng }) => {
+        const d = nearestDistanceM(e.latlng, points, distances);
+        if (d != null) setHoveredDistanceM(d);
+      },
+      mouseout: () => setHoveredDistanceM(null),
+      click: (e: { latlng: LatLng }) => {
+        const d = nearestDistanceM(e.latlng, points, distances);
+        if (d != null) togglePinnedDistanceM(d);
+      },
+    };
+  }, [distances, points, setHoveredDistanceM, togglePinnedDistanceM]);
 
   if (points.length === 0) {
     return (
@@ -110,8 +131,6 @@ export default function RouteMap({ points, markers = [], distances }: Props) {
     );
   }
 
-  const positions: LatLngExpression[] = points.map((p) => [p.lat, p.lon]);
-  const bounds: LatLngBoundsExpression = positions as LatLngBoundsExpression;
   const start = positions[0];
   const end = positions[positions.length - 1];
 
@@ -130,17 +149,7 @@ export default function RouteMap({ points, markers = [], distances }: Props) {
         <Polyline
           positions={positions}
           pathOptions={{ color: "#2563eb", weight: 4 }}
-          eventHandlers={
-            distances
-              ? {
-                  mousemove: (e) => {
-                    const d = nearestDistanceM(e.latlng, points, distances);
-                    if (d != null) setHoveredDistanceM(d);
-                  },
-                  mouseout: () => setHoveredDistanceM(null),
-                }
-              : undefined
-          }
+          eventHandlers={polylineEventHandlers}
         />
         <CircleMarker center={start} radius={6} pathOptions={{ color: "#16a34a", fillOpacity: 1 }} />
         <CircleMarker center={end} radius={6} pathOptions={{ color: "#dc2626", fillOpacity: 1 }} />
