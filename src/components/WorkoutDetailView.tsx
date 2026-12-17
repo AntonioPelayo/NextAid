@@ -188,6 +188,24 @@ export default async function WorkoutDetailView({
     ? computePlanDiff(toDiffEntries(workout.basedOnPlan.logEntries), toDiffEntries(workout.logEntries))
     : null;
 
+  const aidStationsSection = (
+    <div className="grid gap-8 md:grid-cols-2">
+      <div>
+        <h2 className="text-lg font-medium mb-3">Add aid station</h2>
+        <AidStationForm workoutId={workout.id} workoutDistanceM={workout.distanceM} />
+      </div>
+
+      <div>
+        <h2 className="text-lg font-medium mb-3">Aid stations</h2>
+        <AidStationsList
+          workoutId={workout.id}
+          workoutDistanceM={workout.distanceM}
+          aidStations={workout.aidStations}
+        />
+      </div>
+    </div>
+  );
+
   return (
     <div className="flex flex-col gap-6">
       <div>
@@ -213,64 +231,60 @@ export default async function WorkoutDetailView({
 
         <ElevationProfile series={elevationSeries} markers={nutritionMarkers} paceCurve={paceCurve} />
 
-        <div className="grid gap-8 md:grid-cols-2">
-          <div>
-            <h2 className="text-lg font-medium mb-3">Add aid station</h2>
-            <AidStationForm workoutId={workout.id} workoutDistanceM={workout.distanceM} />
-          </div>
+        {isPlan ? (
+          aidStationsSection
+        ) : (
+          // Aid stations are mostly a planning tool; on an activity they're
+          // tucked away (e.g. ones imported from a linked plan).
+          <details className="group">
+            <summary className="cursor-pointer text-lg font-medium select-none">
+              Aid stations ({workout.aidStations.length})
+            </summary>
+            <div className="mt-3">{aidStationsSection}</div>
+          </details>
+        )}
 
-          <div>
-            <h2 className="text-lg font-medium mb-3">Aid stations</h2>
-            <AidStationsList
-              workoutId={workout.id}
-              workoutDistanceM={workout.distanceM}
-              aidStations={workout.aidStations}
-            />
-          </div>
-        </div>
-
-        <div>
-          <h2 className="text-lg font-medium mb-3">Fueling</h2>
-          <div className="flex flex-col gap-3">
-            <FuelingSummary totals={fueling.totals} perHour={fueling.perHour} perMile={fueling.perMile} />
-            <FuelingTimeline
-              continuous={fueling.continuous}
-              discrete={fueling.discrete}
-              totals={fueling.totals}
-              workoutDurationSec={workout.durationSec}
-              workoutDistanceM={workout.distanceM}
-              paceCurve={paceCurve}
-              markers={nutritionMarkers}
-            />
-          </div>
-        </div>
+        <NutritionSection
+          workoutId={workout.id}
+          kind={kind}
+          route={{
+            workoutDurationSec: workout.durationSec,
+            workoutDistanceM: workout.distanceM,
+            paceCurve,
+          }}
+          items={items}
+          containerItems={containerItems}
+          hydrationItems={hydrationItems}
+          packableItems={packableItems}
+          instances={workout.containerInstances}
+          entries={workout.logEntries}
+          warnings={warnings}
+          fueling={
+            <div className="flex flex-col gap-3">
+              <FuelingSummary totals={fueling.totals} perHour={fueling.perHour} perMile={fueling.perMile} />
+              <FuelingTimeline
+                continuous={fueling.continuous}
+                discrete={fueling.discrete}
+                totals={fueling.totals}
+                workoutDurationSec={workout.durationSec}
+                workoutDistanceM={workout.distanceM}
+                paceCurve={paceCurve}
+                markers={nutritionMarkers}
+              />
+            </div>
+          }
+          planDiff={
+            planDiffRows && (
+              <div>
+                <h2 className="text-lg font-medium mb-3">
+                  Planned vs actual ({workout.basedOnPlan!.name})
+                </h2>
+                <PlanDiff rows={planDiffRows} planName={workout.basedOnPlan!.name} />
+              </div>
+            )
+          }
+        />
       </WorkoutHoverProvider>
-
-      {planDiffRows && (
-        <div>
-          <h2 className="text-lg font-medium mb-3">
-            Planned vs actual ({workout.basedOnPlan!.name})
-          </h2>
-          <PlanDiff rows={planDiffRows} planName={workout.basedOnPlan!.name} />
-        </div>
-      )}
-
-      <NutritionSection
-        workoutId={workout.id}
-        kind={kind}
-        route={{
-          workoutDurationSec: workout.durationSec,
-          workoutDistanceM: workout.distanceM,
-          paceCurve,
-        }}
-        items={items}
-        containerItems={containerItems}
-        hydrationItems={hydrationItems}
-        packableItems={packableItems}
-        instances={workout.containerInstances}
-        entries={workout.logEntries}
-        warnings={warnings}
-      />
     </div>
   );
 }
