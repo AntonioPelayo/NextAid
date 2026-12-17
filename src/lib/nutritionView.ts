@@ -5,7 +5,7 @@ import {
   type ContainerFillInput,
   type Shortfall,
 } from "@/lib/containerMath";
-import { distanceAtTime, type PaceCurvePoint } from "@/lib/routeGeo";
+import { distanceAtTime, timeAtDistance, type PaceCurvePoint } from "@/lib/routeGeo";
 
 // Shapes and pure helpers for the workout page's Nutrition section, shared by
 // the server component that loads the data and the client components that
@@ -61,7 +61,14 @@ export type RouteContext = {
   workoutDurationSec: number;
   workoutDistanceM: number;
   paceCurve: PaceCurvePoint[] | null;
+  /** When the route started (epoch ms), for showing the time of day. */
+  startMs: number | null;
 };
+
+/** A spot on the route. Time is null when the route has no timing (plans). */
+export type Moment = { distanceM: number; timeSec: number | null };
+
+export type AidStationLite = { id: string; name: string; distanceOffsetM: number };
 
 export type ContainerContents =
   | {
@@ -105,4 +112,24 @@ export function routeDistance(
     }
   }
   return Number.POSITIVE_INFINITY;
+}
+
+/** The moment at a distance, using the route's real pace where it has one. */
+export function momentAt(route: RouteContext, distanceM: number): Moment {
+  const clamped = Math.max(0, Math.min(distanceM, route.workoutDistanceM));
+  let timeSec: number | null = null;
+  if (route.paceCurve) timeSec = timeAtDistance(route.paceCurve, clamped);
+  else if (route.workoutDurationSec > 0 && route.workoutDistanceM > 0) {
+    timeSec = (clamped / route.workoutDistanceM) * route.workoutDurationSec;
+  }
+  return { distanceM: clamped, timeSec: timeSec == null ? null : Math.round(timeSec) };
+}
+
+/** The moment at an elapsed time. Only for routes with timing. */
+export function momentAtTime(route: RouteContext, timeSec: number): Moment {
+  const clamped = Math.max(0, Math.min(Math.round(timeSec), route.workoutDurationSec));
+  const distanceM = route.paceCurve
+    ? distanceAtTime(route.paceCurve, clamped)
+    : (clamped / route.workoutDurationSec) * route.workoutDistanceM;
+  return { distanceM, timeSec: clamped };
 }

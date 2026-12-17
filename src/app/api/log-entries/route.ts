@@ -47,8 +47,8 @@ export async function POST(req: NextRequest) {
 
   const create = prisma.logEntry.create({ data, include: logEntryInclude });
   if (violation?.shortfall) {
-    const [, entry] = await prisma.$transaction([packAtStart(violation.shortfall), create]);
-    return NextResponse.json(entry, { status: 201 });
+    const [pack, entry] = await prisma.$transaction([packAtStart(violation.shortfall), create]);
+    return NextResponse.json({ ...entry, packedEventId: pack.id }, { status: 201 }); // so it can be undone
   }
   return NextResponse.json(await create, { status: 201 });
 }

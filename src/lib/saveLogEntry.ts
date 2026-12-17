@@ -1,17 +1,26 @@
 import type { PackShortfall } from "@/lib/consumptionRules";
 
+/** The readable message from a failed API response. */
+export async function readApiError(res: Response, fallback: string): Promise<string> {
+  const data = await res.json().catch(() => ({}));
+  return typeof data.error === "string" ? data.error : data.error ? JSON.stringify(data.error) : fallback;
+}
+
 /**
- * Creates (POST) or updates (PATCH) a log entry. On an activity, taking more
- * from a container than was packed comes back as a 409 with the shortfall;
- * the user is asked whether it was actually packed, and if so the missing
- * servings are added to the container's starting pack and the save retried.
- * Throws with a readable message on any other failure (or if declined).
+ * Creates (POST) or updates (PATCH) a log entry and returns its id.
+ *
+ * On an activity, taking more from a container than was packed comes back as
+ * a 409 with the shortfall. With `autoPack` (the user explicitly said it came
+ * from that container), the missing servings are added to its starting pack,
+ * and what was added is returned as `packed` so the UI can say so.
+ * Throws with a readable message on any other failure.
  */
 export async function saveLogEntry(
   method: "POST" | "PATCH",
   url: string,
-  body: Record<string, unknown>
-): Promise<void> {
+  body: Record<string, unknown>,
+  { autoPack = false }: { autoPack?: boolean } = {}
+): Promise<{ id: string; packed: PackShortfall | null; packedEventId?: string }> {
   const send = (extra: Record<string, unknown> = {}) =>
     fetch(url, {
       method,
@@ -19,24 +28,13 @@ export async function saveLogEntry(
       body: JSON.stringify({ ...body, ...extra }),
     });
 
+  let packed: PackShortfall | null = null;
   let res = await send();
-  if (res.status === 409) {
-    const { error, shortfall } = (await res.json()) as { error: string; shortfall: PackShortfall };
-    const confirmed = window.confirm(
-      `${shortfall.containerName} didn't have enough ${shortfall.itemName} packed.\n\n` +
-        `Add ${shortfall.missing} more to what was packed at the start?`
-    );
-    if (!confirmed) throw new Error(error);
+  if (res.status === 409 && autoPack) {
+    packed = ((await res.json()) as { shortfall: PackShortfall }).shortfall;
     res = await send({ autoPack: true });
   }
-  if (!res.ok) {
-    const data = await res.json().catch(() => ({}));
-    throw new Error(
-      typeof data.error === "string"
-        ? data.error
-        : data.error
-        ? JSON.stringify(data.error)
-        : "Failed to save entry"
-    );
-  }
+  if (!res.ok) throw new Error(await readApiError(res, "Failed to save entry"));
+  const { id, packedEventId } = (await res.json()) as { id: string; packedEventId?: string };
+  return { id, packed, packedEventId };
 }

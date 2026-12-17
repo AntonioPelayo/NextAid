@@ -102,9 +102,41 @@ export class InsufficientQuantityError extends Error {
   }
 }
 
-function eventTimeKey(e: ContainerLedgerEvent): number {
-  if (e.timeOffsetSec != null) return e.timeOffsetSec;
-  return new Date(e.createdAt).getTime() / 1000;
+/**
+ * Orders a ledger along the route. Distance is preferred (plans have no
+ * timestamps, and distance never goes backwards), then time. Either offset
+ * being 0 means the start. Events with no position sort last. At the same
+ * spot, events keep the order they were entered ("finished it, then refilled
+ * it"), except at the start, where packing always comes before eating.
+ */
+export function sortLedger(events: ContainerLedgerEvent[]): ContainerLedgerEvent[] {
+  const isStart = (e: ContainerLedgerEvent) =>
+    e.distanceOffsetM === 0 || (e.distanceOffsetM == null && e.timeOffsetSec === 0);
+  const distance = (e: ContainerLedgerEvent) => (isStart(e) ? 0 : e.distanceOffsetM);
+  const time = (e: ContainerLedgerEvent) => (isStart(e) ? 0 : e.timeOffsetSec);
+  const created = (e: ContainerLedgerEvent) => new Date(e.createdAt).getTime();
+
+  const positioned = events.filter((e) => distance(e) != null || time(e) != null);
+  const byDistance = positioned.every((e) => distance(e) != null);
+  const byTime = !byDistance && positioned.every((e) => time(e) != null);
+  const key = (e: ContainerLedgerEvent): number => {
+    if (byDistance) return distance(e) ?? Infinity;
+    if (byTime) return time(e) ?? Infinity;
+    // Some events only have a distance and others only a time, with no route
+    // here to convert between them.
+    return time(e) ?? created(e) / 1000;
+  };
+
+  return [...events].sort((a, b) => {
+    const ka = key(a);
+    const kb = key(b);
+    if (ka !== kb) return ka - kb;
+    if (ka === 0 && a.type !== b.type) {
+      if (a.type === "FILL") return -1;
+      if (b.type === "FILL") return 1;
+    }
+    return created(a) - created(b);
+  });
 }
 
 function concentrationOf(fill: ContainerLedgerEvent): Concentration {
@@ -164,9 +196,7 @@ export function computeContainerState(
   events: ContainerLedgerEvent[],
   options?: { strict?: boolean }
 ): ContainerState {
-  const sorted = [...events]
-    .filter((e) => e.type === "FILL" || e.type === "DRINK")
-    .sort((a, b) => eventTimeKey(a) - eventTimeKey(b));
+  const sorted = sortLedger(events.filter((e) => e.type === "FILL" || e.type === "DRINK"));
 
   let currentVolumeMl = 0;
   let totalFilledMl = 0;
@@ -278,9 +308,7 @@ export function computeSolidInventoryState(
   events: ContainerLedgerEvent[],
   options?: { strict?: boolean }
 ): SolidInventoryState {
-  const sorted = [...events]
-    .filter((e) => e.type === "FILL" || e.type === "EAT")
-    .sort((a, b) => eventTimeKey(a) - eventTimeKey(b));
+  const sorted = sortLedger(events.filter((e) => e.type === "FILL" || e.type === "EAT"));
 
   const perItemMap = new Map<string, SolidInventoryItem>();
   const eatConsumption: SolidConsumption[] = [];

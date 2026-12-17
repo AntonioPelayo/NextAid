@@ -113,7 +113,8 @@ export async function validateLogEntry(
     volumeMl: entry.volumeMl,
     timeOffsetSec: entry.timeOffsetSec,
     distanceOffsetM: entry.distanceOffsetM,
-    createdAt: new Date(),
+    // An edited entry keeps its place among events at the same spot.
+    createdAt: instance.logEntries.find((e) => e.id === existingId)?.createdAt ?? new Date(),
   };
   const shortfalls = shortfallsOf(instance.container.carryMode, instance.events, [
     ...others.map(asConsumption),

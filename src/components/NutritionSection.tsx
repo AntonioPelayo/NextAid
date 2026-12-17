@@ -6,6 +6,7 @@ import NutritionEntryForm from "@/components/NutritionEntryForm";
 import NutritionTimeline from "@/components/NutritionTimeline";
 import Card from "@/components/ui/Card";
 import type {
+  AidStationLite,
   EntryView,
   InstanceView,
   NutritionItemLite,
@@ -29,6 +30,7 @@ export default function NutritionSection({
   instances,
   entries,
   warnings,
+  aidStations,
   routeViews,
   fueling,
 }: {
@@ -42,6 +44,7 @@ export default function NutritionSection({
   instances: InstanceView[];
   entries: EntryView[];
   warnings: PlanWarning[];
+  aidStations: AidStationLite[];
   /** Map and elevation profile, in the left column beside the form. */
   routeViews: ReactNode;
   /** Per-hour fueling cards, full width under the map. */
@@ -65,7 +68,7 @@ export default function NutritionSection({
         <div className="flex min-w-0 flex-col gap-4 lg:col-span-2">{routeViews}</div>
 
         <div ref={formRef} className="self-start">
-          <Card title={isPlan ? "Plan to eat or drink" : "Log what you ate or drank"}>
+          <Card title={isPlan ? "Plan what happens where" : "Log what happened"}>
             <NutritionEntryForm
               key={formKey}
               workoutId={workoutId}
@@ -73,6 +76,8 @@ export default function NutritionSection({
               route={route}
               items={items}
               instances={instances}
+              entries={entries}
+              aidStations={aidStations}
               presetSourceInstanceId={presetSource}
             />
           </Card>
@@ -95,6 +100,7 @@ export default function NutritionSection({
             items={items}
             instances={instances}
             entries={entries}
+            aidStations={aidStations}
             shortEntryIds={new Set(warnings.map((w) => w.eventId))}
             emptyState={
               <p className="p-4 text-sm text-black/50">{isPlan ? "Nothing planned yet." : "Nothing logged yet."}</p>
@@ -102,7 +108,7 @@ export default function NutritionSection({
           />
         </Card>
 
-        <Card className="self-start" title={isPlan ? "Carrying (planned)" : "Carrying"}>
+        <Card className="min-w-0 self-start" title={isPlan ? "Carrying (planned)" : "Carrying"}>
           <CarryingStrip
             workoutId={workoutId}
             route={route}

@@ -53,8 +53,14 @@ Status: reviewed 2026-12-17. Nothing is built yet, and open questions below need
    **Done 2026-12-17.** Review / Log & edit toggle in `?mode=edit` (Review is the default and read-only). Elevation
    gain: 100 m distance-window average + 3 m hysteresis (`lib/elevation.ts`). Plans keep the editable layout with no
    toggle, and their fueling cards lead with totals (no duration). The nav is a plain "NextAid" wordmark: the
-   mockup's mountain mark resembles the AllTrails logo, so it isn't used. Not built: account menu, "Save this run as
+   mockup's mountain mark resembles the AllTrails logo, so it isn't used. (Replaced 2026-12-17 by the user's own drop logo; see `brand/README.md`.) Not built: account menu, "Save this run as
    a plan", "copy events from a linked plan".
+   **Logging form (done 2026-12-17):** one event-first form (`NutritionEntryForm`): pick a spot (map/profile click, mile,
+   elapsed time, or Start / aid station / Finish), then Ate / Drank / Refilled. Bottles have a one-tap "Finished it";
+   "Refilled" repeats the whole last mix (several fills at one stop count as one refill). Items are matched to a vest
+   quietly (`lib/inventory.ts`) or noted as unplanned; no `confirm()` prompts. Every save has Undo. While logging,
+   clicking another spot moves the pin. Container ledgers now sort by distance, then time (`sortLedger`).
+   Next: inferred refills. Not built: typing a time of day, Note events.
 2. **Event timeline v2:** clock times, Start/Finish, drink contents, aid station grouping, selection synced with
    the map and elevation profile.
 3. **Fueling review:** planned vs actual per-hour cards and the % of plan bar chart.

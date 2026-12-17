@@ -61,7 +61,8 @@ function elevationAt(series: ElevationPoint[], distanceM: number): number {
 }
 
 export default function ElevationProfile({ series, markers = [], paceCurve = null }: Props) {
-  const { displayDistanceM, setHoveredDistanceM, pinnedDistanceM, togglePinnedDistanceM } = useWorkoutHover();
+  const { displayDistanceM, setHoveredDistanceM, pinnedDistanceM, togglePinnedDistanceM, clearPinnedDistanceM } =
+    useWorkoutHover();
   const [hoveredMarkerId, setHoveredMarkerId] = useState<string | null>(null);
 
   const totalDistanceM = series.length > 0 ? series[series.length - 1].distanceM : 0;
@@ -120,7 +121,18 @@ export default function ElevationProfile({ series, markers = [], paceCurve = nul
 
   return (
     <div className="rounded-xl border border-black/10 bg-white p-4">
-      <p className="mb-1 text-xs text-black/50">Elevation · hover to scrub, click to pin</p>
+      <div className="mb-1 flex h-5 items-center justify-between text-xs text-black/50">
+        <p>Elevation · hover to scrub, click to pin</p>
+        {pinnedDistanceM != null && (
+          <button
+            type="button"
+            onClick={clearPinnedDistanceM}
+            className="rounded-md border border-black/10 px-1.5 py-0.5 text-[10px] hover:text-black/80"
+          >
+            Unpin ×
+          </button>
+        )}
+      </div>
       <div className="relative">
         <svg
           viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
@@ -188,22 +200,16 @@ export default function ElevationProfile({ series, markers = [], paceCurve = nul
 
         {hoverX != null && hoverEle != null && hoverDistanceM != null && (
           <div
-            className="absolute top-1 -translate-x-1/2 rounded-md border border-black/10 dark:border-white/10 bg-background px-2 py-1 text-xs shadow-sm pointer-events-none"
-            style={{ left: `${(hoverX / WIDTH) * 100}%` }}
+            className="absolute top-1 whitespace-nowrap rounded-md border border-black/10 dark:border-white/10 bg-background px-2 py-1 text-xs shadow-sm pointer-events-none"
+            // Slides from left- to right-aligned so it never spills past either edge.
+            style={{
+              left: `${(hoverX / WIDTH) * 100}%`,
+              transform: `translateX(-${(hoverX / WIDTH) * 100}%)`,
+            }}
           >
             {Math.round(metersToFeet(hoverEle))}ft · {metersToMiles(hoverDistanceM).toFixed(2)}mi
             {hoverTimeSec != null ? ` · ${formatDuration(hoverTimeSec)}` : ""}
           </div>
-        )}
-
-        {pinnedDistanceM != null && (
-          <button
-            type="button"
-            onClick={() => togglePinnedDistanceM(pinnedDistanceM)}
-            className="absolute top-1 right-1 z-10 rounded-md border border-black/10 dark:border-white/10 bg-background px-1.5 py-0.5 text-[10px] text-black/50 dark:text-white/50 hover:text-black/80 dark:hover:text-white/80"
-          >
-            Unpin ×
-          </button>
         )}
 
         {markers.map((m) => {

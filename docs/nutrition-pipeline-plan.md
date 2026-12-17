@@ -161,4 +161,4 @@ and containers are background bookkeeping.
   it emptied, using the last fill's mix. Planned refills copied from a linked plan cover most cases already.
 - **"Finished bottle" is a one-tap action** (drink whatever's left), since ml amounts are usually guesses.
 
-Still being refined through real-use testing before building.
+Built 2026-12-17 (form, quiet inventory match, "Finished it"), except inferring refills, which is next.

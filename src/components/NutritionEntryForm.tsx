@@ -1,45 +1,71 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
-import TimeDistanceFields, {
-  clampToWorkoutBounds,
-  toDistanceOffsetM,
-  toTimeOffsetSec,
-} from "@/components/TimeDistanceFields";
-import { containerLabel, formatVolume } from "@/lib/format";
-import { saveLogEntry } from "@/lib/saveLogEntry";
+import { useState } from "react";
+import { Info, Minus, PackageCheck, Plus, Search } from "lucide-react";
+import MomentPicker from "@/components/MomentPicker";
+import { useWorkoutHover } from "@/components/WorkoutHoverContext";
+import { containerLabel, formatMiles, formatVolume } from "@/lib/format";
+import { bottleAt, capacityMl, itemsLeftAt, shortfallIfTaken } from "@/lib/inventory";
+import { readApiError, saveLogEntry } from "@/lib/saveLogEntry";
 import {
-  containerContents,
+  momentAt,
+  momentAtTime,
+  type AidStationLite,
   type EntryView,
   type InstanceView,
+  type Moment,
   type NutritionItemLite,
   type RouteContext,
 } from "@/lib/nutritionView";
 
-// The one form for logging (or planning) something consumed. "Item" is what,
-// "From" is where it came from: no container, or one of the containers being
-// carried. Both orders work — pick an item and its container is suggested
-// from what's packed, or start from a container's Eat/Drink button.
+// The one form for logging (or planning) what happened at a spot on the
+// route: "at mile X I ate Y / finished bottle Z / refilled it". The moment
+// comes first; containers are bookkeeping, matched quietly from what was
+// being carried there and only shown as a note that can be changed.
 
-const CATEGORY_LABEL: Record<NutritionItemLite["category"], string> = {
-  FOOD: "Food",
-  HYDRATION: "Hydration",
-  CONTAINER: "Container",
-};
+type Action = "ATE" | "DRANK" | "REFILLED";
 
-const inputClass =
-  "mt-1 w-full rounded-md border border-black/15 dark:border-white/20 bg-transparent px-3 py-2 text-sm";
-const labelClass = "text-xs font-medium text-black/60 dark:text-white/60";
+const inputClass = "mt-1 w-full rounded-md border border-black/15 bg-transparent px-3 py-2 text-sm";
+const labelClass = "text-xs font-medium text-black/60";
+const secondaryButton = "rounded-md border border-black/15 px-4 py-2 text-sm font-medium hover:bg-black/5";
+const MAX_RESULTS = 6;
 
-function offsetFields(entry?: EntryView) {
-  const t = entry?.timeOffsetSec;
-  return {
-    hours: t != null ? String(Math.floor(t / 3600)) : "",
-    minutes: t != null ? String(Math.floor((t % 3600) / 60)) : "",
-    seconds: t != null ? String(Math.floor(t % 60)) : "",
-    distance: entry?.distanceOffsetM != null ? (entry.distanceOffsetM / 1609.344).toFixed(2) : "",
-  };
+const round = (n: number, digits = 2) => Number(n.toFixed(digits));
+
+function nutrientSummary(item: NutritionItemLite, quantity: number): string {
+  const parts: string[] = [];
+  if (item.carbsG != null) parts.push(`${round(item.carbsG * quantity, 0)} g carbs`);
+  if (item.sodiumMg != null) parts.push(`${round(item.sodiumMg * quantity, 0)} mg sodium`);
+  if (item.calories != null) parts.push(`${round(item.calories * quantity, 0)} kcal`);
+  if (item.caffeineMg) parts.push(`${round(item.caffeineMg * quantity, 0)} mg caffeine`);
+  return parts.join(" · ");
+}
+
+function Choice({
+  selected,
+  onClick,
+  children,
+  meta,
+}: {
+  selected: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+  meta?: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={selected}
+      onClick={onClick}
+      className={`flex w-full min-w-0 items-center justify-between gap-3 rounded-md border px-3 py-2 text-left text-sm ${
+        selected ? "border-forest-700 bg-forest-50 font-medium" : "border-black/15 hover:bg-black/5"
+      }`}
+    >
+      <span className="min-w-0">{children}</span>
+      {meta && <span className="shrink-0 text-xs font-normal text-black/60">{meta}</span>}
+    </button>
+  );
 }
 
 export default function NutritionEntryForm({
@@ -48,6 +74,8 @@ export default function NutritionEntryForm({
   route,
   items,
   instances,
+  entries,
+  aidStations,
   entry,
   presetSourceInstanceId,
   onDone,
@@ -57,300 +85,718 @@ export default function NutritionEntryForm({
   route: RouteContext;
   items: NutritionItemLite[];
   instances: InstanceView[];
+  /** Everything already logged here, so items used before are offered first. */
+  entries: EntryView[];
+  aidStations: AidStationLite[];
+  /** Set to edit an existing entry instead of adding one. */
   entry?: EntryView;
   presetSourceInstanceId?: string | null;
   onDone?: () => void;
 }) {
   const router = useRouter();
-  const isEditing = Boolean(entry);
+  const { pinnedDistanceM, pinDistanceM } = useWorkoutHover();
   const isPlan = kind === "PLAN";
-  const loggableItems = useMemo(() => items.filter((i) => i.category !== "CONTAINER"), [items]);
-  const liquidInstances = instances.filter((i) => i.container.carryMode === "LIQUID");
-  const solidInstances = instances.filter((i) => i.container.carryMode !== "LIQUID");
+  const isEditing = entry != null;
+  const bottles = instances.filter((i) => i.container.carryMode === "LIQUID");
+  const packs = instances.filter((i) => i.container.carryMode !== "LIQUID");
+  const preset = instances.find((i) => i.id === presetSourceInstanceId);
+  const presetIsBottle = preset?.container.carryMode === "LIQUID";
 
-  // remaining[instanceId][itemId] for SOLID containers; remainingMl[instanceId] for LIQUID ones.
-  const { remaining, remainingMl } = useMemo(() => {
-    const remaining: Record<string, Record<string, number>> = {};
-    const remainingMl: Record<string, number> = {};
-    for (const instance of instances) {
-      const { contents } = containerContents(instance);
-      if (contents.kind === "LIQUID") remainingMl[instance.id] = contents.remainingMl;
-      else remaining[instance.id] = Object.fromEntries(contents.perItem.map((i) => [i.itemId, i.remaining]));
+  // Adding: the moment is the pin shared with the map and elevation profile.
+  // Editing: it starts at the entry's own position and is independent of it.
+  const [picked, setPicked] = useState<Moment | null>(() => {
+    if (!entry) return null;
+    if (entry.distanceOffsetM != null) {
+      return { distanceM: entry.distanceOffsetM, timeSec: entry.timeOffsetSec };
     }
-    return { remaining, remainingMl };
-  }, [instances]);
+    if (entry.timeOffsetSec != null && route.workoutDurationSec > 0) return momentAtTime(route, entry.timeOffsetSec);
+    return null;
+  });
+  const moment: Moment | null =
+    isEditing || pinnedDistanceM == null
+      ? isEditing
+        ? picked
+        : null
+      : picked?.distanceM === pinnedDistanceM
+      ? picked
+      : momentAt(route, pinnedDistanceM);
 
-  const packedItemIds = new Set(
-    Object.values(remaining).flatMap((byItem) => Object.keys(byItem).filter((id) => byItem[id] > 0))
+  function changeMoment(next: Moment) {
+    setPicked(next);
+    if (!isEditing) pinDistanceM(next.distanceM);
+  }
+
+  const [action, setAction] = useState<Action>(() =>
+    entry ? (entry.item?.category === "FOOD" ? "ATE" : "DRANK") : presetIsBottle ? "DRANK" : "ATE"
   );
-
-  /** The SOLID container with the most of this item left, if any has some. */
-  function suggestedSource(itemId: string): string {
-    let best = "";
-    let bestLeft = 0;
-    for (const instance of solidInstances) {
-      const left = remaining[instance.id]?.[itemId] ?? 0;
-      if (left > bestLeft) {
-        best = instance.id;
-        bestLeft = left;
-      }
-    }
-    return best;
-  }
-
-  function initialChoice(): { choice: string; from: string } {
-    if (entry) {
-      if (entry.itemId == null && entry.sourceInstanceId) return { choice: `sip:${entry.sourceInstanceId}`, from: "" };
-      return { choice: `item:${entry.itemId}`, from: entry.sourceInstanceId ?? "" };
-    }
-    const preset = instances.find((i) => i.id === presetSourceInstanceId);
-    if (preset?.container.carryMode === "LIQUID") return { choice: `sip:${preset.id}`, from: "" };
-    if (preset) {
-      const packedHere = Object.entries(remaining[preset.id] ?? {}).find(([, left]) => left > 0)?.[0];
-      const itemId = packedHere ?? loggableItems[0]?.id ?? "";
-      return { choice: `item:${itemId}`, from: preset.id };
-    }
-    const firstPacked = loggableItems.find((i) => packedItemIds.has(i.id)) ?? loggableItems[0];
-    return firstPacked ? { choice: `item:${firstPacked.id}`, from: suggestedSource(firstPacked.id) } : { choice: "", from: "" };
-  }
-
-  const [initial] = useState(initialChoice);
-  const [choice, setChoice] = useState(initial.choice);
-  const [from, setFrom] = useState(initial.from);
-  const [fromTouched, setFromTouched] = useState(isEditing || Boolean(presetSourceInstanceId));
-  const [quantity, setQuantity] = useState(entry?.quantity?.toString() ?? "1");
-  const [volumeMl, setVolumeMl] = useState(entry?.volumeMl?.toString() ?? "");
-  const [offsets, setOffsets] = useState(() => offsetFields(entry));
-  const [rating, setRating] = useState(entry?.rating ?? 3);
+  const [itemId, setItemId] = useState<string | null>(entry?.itemId ?? null);
+  const [bottleId, setBottleId] = useState<string | null>(
+    entry ? (entry.itemId == null ? entry.sourceInstanceId : null) : presetIsBottle ? preset.id : null
+  );
+  const [query, setQuery] = useState("");
+  const [quantity, setQuantity] = useState(String(entry?.quantity ?? 1));
+  const [volumeMl, setVolumeMl] = useState(entry?.volumeMl != null ? String(entry.volumeMl) : "");
+  // Which pack it came from: undefined matches it automatically, null is none.
+  const defaultSource = preset && !presetIsBottle ? preset.id : undefined;
+  const [chosenSource, setChosenSource] = useState<string | null | undefined>(
+    entry ? entry.sourceInstanceId : defaultSource
+  );
+  const [choosingSource, setChoosingSource] = useState(false);
+  // Refill details: null follows the suggestion (same mix as last time).
+  const [mixId, setMixId] = useState<string | null>(null);
+  const [mixServings, setMixServings] = useState("1");
+  const [fillMl, setFillMl] = useState<string | null>(null);
+  const [rating, setRating] = useState<number | null>(entry?.rating ?? null);
   const [notes, setNotes] = useState(entry?.notes ?? "");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState<{ text: string; undoUrls: string[] } | null>(null);
 
-  const isSip = choice.startsWith("sip:");
-  const sipInstanceId = isSip ? choice.slice("sip:".length) : null;
-  const itemId = choice.startsWith("item:") ? choice.slice("item:".length) : null;
-  const selectedItem = loggableItems.find((i) => i.id === itemId);
-  const sourceInstanceId = isSip ? sipInstanceId : from || null;
+  // Before a spot is picked, show what's left at the finish.
+  const at = moment ?? momentAt(route, route.workoutDistanceM);
 
-  if (loggableItems.length === 0 && liquidInstances.length === 0) {
-    return (
-      <p className="text-sm text-black/50 dark:text-white/50">
-        Define nutrition items on the{" "}
-        <a href="/nutrition" className="underline">
-          nutrition page
-        </a>{" "}
-        first.
-      </p>
-    );
+  // ---- What's on hand at this spot ----
+  const leftByPack = new Map(packs.map((p) => [p.id, itemsLeftAt(p, at, entry)]));
+  const leftOf = (id: string) => packs.reduce((sum, p) => sum + (leftByPack.get(p.id)?.get(id) ?? 0), 0);
+  const choosable = items.filter((i) => i.category === (action === "ATE" ? "FOOD" : "HYDRATION"));
+  const carried = choosable.filter((i) => leftOf(i.id) > 0);
+  const item = choosable.find((i) => i.id === itemId) ?? null;
+  const bottle = bottles.find((b) => b.id === bottleId) ?? null;
+
+  const usedIds = new Set(entries.map((e) => e.itemId));
+  const search = query.trim().toLowerCase();
+  const others = choosable
+    .filter((i) => !carried.includes(i) && i.id !== item?.id)
+    .filter((i) => !search || `${i.brand ?? ""} ${i.name}`.toLowerCase().includes(search))
+    .sort((a, b) => Number(usedIds.has(b.id)) - Number(usedIds.has(a.id)));
+  const results = search || !item ? others.slice(0, MAX_RESULTS) : [];
+
+  // ---- Match an item to the pack it came from ----
+  const amount = parseFloat(quantity);
+  const validAmount = Number.isFinite(amount) && amount > 0;
+  const enoughIn = (pack: InstanceView) =>
+    item != null && shortfallIfTaken(pack, at, { itemId: item.id, quantity: validAmount ? amount : 1 }, entry) == null;
+  const autoSource = item
+    ? packs.filter(enoughIn).sort((a, b) => leftByPack.get(b.id)!.get(item.id)! - leftByPack.get(a.id)!.get(item.id)!)[0]
+    : undefined;
+  const source =
+    chosenSource === undefined ? autoSource : packs.find((p) => p.id === chosenSource) ?? undefined;
+  const sourceLeft = source && item ? leftByPack.get(source.id)?.get(item.id) ?? 0 : 0;
+  const sourceShort = source != null && !enoughIn(source);
+  // Where to offer adding an unpacked item: a pack that already held it, else the first one.
+  const packToAddTo = packs.find((p) => item && leftByPack.get(p.id)?.has(item.id)) ?? packs[0];
+
+  // ---- Bottles ----
+  const bottleState = bottle ? bottleAt(bottle, at, entry) : null;
+  const sipMl = parseFloat(volumeMl);
+  const validSip = Number.isFinite(sipMl) && sipMl > 0;
+  const sipShortfall = bottle && validSip ? shortfallIfTaken(bottle, at, { volumeMl: sipMl }, entry) : null;
+
+  // ---- Refill: the same mix as last time, topped up to the same level ----
+  const mixes = items.filter((i) => i.category === "HYDRATION");
+  const lastRefill = (bottleState?.lastRefill ?? []).filter((f) => f.itemId && f.volumeMl);
+  const lastRefillMl = lastRefill.reduce((sum, f) => sum + f.volumeMl!, 0);
+  const sameMix = mixId == null && lastRefill.length > 0;
+  const fullMl = (bottle && capacityMl(bottle)) ?? (lastRefillMl || null);
+  const roomMl = fullMl != null ? Math.round(fullMl - (bottleState?.leftMl ?? 0)) : 0;
+  const refillMlText = fillMl ?? (roomMl > 0 ? String(roomMl) : "");
+  const refillMl = parseFloat(refillMlText);
+  const fills = sameMix
+    ? lastRefill.map((f) => ({
+        itemId: f.itemId!,
+        quantity: round(((f.quantity ?? 0) * refillMl) / lastRefillMl),
+        volumeMl: round((f.volumeMl! * refillMl) / lastRefillMl),
+      }))
+    : [{ itemId: mixId ?? mixes[0]?.id ?? "", quantity: parseFloat(mixServings), volumeMl: refillMl }];
+  const validFill = fills.every((f) => f.itemId !== "" && f.volumeMl > 0 && f.quantity >= 0);
+  const mixName = (id: string) => items.find((i) => i.id === id)?.name ?? "mix";
+
+  function switchTo(next: Action) {
+    setAction(next);
+    setItemId(null);
+    setQuery("");
+    setError(null);
+    setSaved(null);
+    if (next !== "ATE" && bottle == null && bottles.length === 1) setBottleId(bottles[0].id);
   }
 
-  function handleChoiceChange(value: string) {
-    setChoice(value);
-    if (value.startsWith("item:") && !fromTouched) setFrom(suggestedSource(value.slice("item:".length)));
+  function pickItem(id: string) {
+    setItemId(id);
+    setBottleId(null);
+    setQuery("");
+    setChosenSource(defaultSource);
+    setChoosingSource(false);
+    setSaved(null);
   }
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  function pickBottle(id: string) {
+    setBottleId(id);
+    setItemId(null);
+    setMixId(null);
+    setMixServings("1");
+    setFillMl(null);
+    setSaved(null);
+  }
+
+  async function save(work: () => Promise<{ text: string; undoUrls: string[] }>) {
     setSubmitting(true);
     setError(null);
-    const clamped = clampToWorkoutBounds(offsets, route.workoutDurationSec, route.workoutDistanceM);
-    // PATCH clears fields with null; POST simply omits what doesn't apply.
-    const none = isEditing ? null : undefined;
+    setSaved(null);
     try {
-      await saveLogEntry(isEditing ? "PATCH" : "POST", isEditing ? `/api/log-entries/${entry!.id}` : "/api/log-entries", {
-        workoutId: isEditing ? undefined : workoutId,
-        itemId: itemId ?? none,
-        sourceInstanceId: sourceInstanceId ?? none,
-        quantity: quantity ? parseFloat(quantity) : 1,
-        volumeMl: isSip ? parseFloat(volumeMl || "0") : none,
-        timeOffsetSec: toTimeOffsetSec(clamped),
-        distanceOffsetM: toDistanceOffsetM(clamped.distance),
-        rating: isPlan ? undefined : rating,
-        notes: notes || undefined,
-      });
+      const result = await work();
+      router.refresh();
       if (isEditing) {
         onDone?.();
-      } else {
-        setQuantity("1");
-        setVolumeMl("");
-        setOffsets(offsetFields());
-        setNotes("");
-        setRating(3);
-        onDone?.();
+        return;
       }
-      router.refresh();
+      // Keep the spot: several things often happen at one aid station.
+      setSaved(result);
+      setItemId(null);
+      setBottleId(null);
+      setQuantity("1");
+      setVolumeMl("");
+      setChosenSource(defaultSource);
+      setChoosingSource(false);
+      setMixId(null);
+      setMixServings("1");
+      setFillMl(null);
+      setRating(null);
+      setNotes("");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save entry");
+      setError(err instanceof Error ? err.message : "Failed to save");
     } finally {
       setSubmitting(false);
     }
   }
 
-  const packedItems = loggableItems.filter((i) => packedItemIds.has(i.id));
-  const otherItems = loggableItems.filter((i) => !packedItemIds.has(i.id));
-  const leftIn = (instanceId: string, id: string | null) => (id ? remaining[instanceId]?.[id] ?? 0 : 0);
-  const solidSourceLeft = from && itemId ? leftIn(from, itemId) : null;
-  const fromContainer = instances.find((i) => i.id === from)?.container;
-  const fromLabel = fromContainer ? containerLabel(fromContainer) : "";
+  const where = moment ? ` at mi ${(moment.distanceM / 1609.344).toFixed(1)}` : "";
+  // With no moment (editing an entry that has no distance), its position is left as it was.
+  const position = moment
+    ? { timeOffsetSec: moment.timeSec ?? undefined, distanceOffsetM: moment.distanceM }
+    : {};
+
+  function saveConsumption(what: { item: NutritionItemLite } | { bottle: InstanceView; ml: number }) {
+    return save(async () => {
+      const none = isEditing ? null : undefined; // PATCH clears with null; POST omits
+      const isItem = "item" in what;
+      const { id, packed, packedEventId } = await saveLogEntry(
+        isEditing ? "PATCH" : "POST",
+        isEditing ? `/api/log-entries/${entry.id}` : "/api/log-entries",
+        {
+          workoutId: isEditing ? undefined : workoutId,
+          itemId: isItem ? what.item.id : none,
+          sourceInstanceId: isItem ? source?.id ?? none : what.bottle.id,
+          quantity: isItem ? amount : 1,
+          volumeMl: isItem ? none : what.ml,
+          ...position,
+          rating: rating ?? none,
+          notes: notes.trim() || none,
+        },
+        { autoPack: chosenSource != null }
+      );
+      const text = isItem
+        ? `${amount} × ${what.item.name}${where}${
+            packed ? `, and packed ${packed.missing} more in ${packed.containerName} at the start` : ""
+          }`
+        : `${formatVolume(what.ml)} from ${containerLabel(what.bottle.container)}${where}`;
+      return {
+        text,
+        undoUrls: [`/api/log-entries/${id}`, ...(packedEventId ? [`/api/container-events/${packedEventId}`] : [])],
+      };
+    });
+  }
+
+  function saveRefill(target: InstanceView) {
+    return save(async () => {
+      const res = await fetch("/api/container-events", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fills: fills.map((f) => ({
+            instanceId: target.id,
+            ...f,
+            ...position,
+            notes: notes.trim() || undefined,
+          })),
+        }),
+      });
+      if (!res.ok) throw new Error(await readApiError(res, "Failed to save the refill"));
+      const created = (await res.json()) as { id: string }[];
+      return {
+        text: `refilled ${containerLabel(target.container)}${where}`,
+        undoUrls: created.map(({ id }) => `/api/container-events/${id}`),
+      };
+    });
+  }
+
+  async function undo(urls: string[]) {
+    setError(null);
+    for (const url of urls) {
+      const res = await fetch(url, { method: "DELETE" });
+      if (!res.ok) {
+        setError(await readApiError(res, "Couldn't undo"));
+        router.refresh();
+        return;
+      }
+    }
+    setSaved(null);
+    router.refresh();
+  }
+
+  // Entries saved without a position can still be edited without adding one.
+  const momentOk = moment != null || (isEditing && entry.distanceOffsetM == null);
+  const ready =
+    momentOk &&
+    (action === "REFILLED"
+      ? bottle != null && validFill
+      : item
+      ? validAmount
+      : action === "DRANK" && bottle != null && validSip && (isPlan || sipShortfall == null));
+
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!ready || submitting) return;
+    if (action === "REFILLED") saveRefill(bottle!);
+    else if (item) saveConsumption({ item });
+    else saveConsumption({ bottle: bottle!, ml: sipMl });
+  }
+
+  const verb = isPlan
+    ? { ATE: "Eat", DRANK: "Drink", REFILLED: "Refill" }
+    : { ATE: "Ate", DRANK: "Drank", REFILLED: "Refilled" };
+  const submitLabel = submitting
+    ? "Saving…"
+    : isEditing
+    ? "Save changes"
+    : !moment
+    ? "Pick a spot first"
+    : action === "REFILLED"
+    ? `Save · ${verb.REFILLED} ${bottle ? containerLabel(bottle.container) : "…"}`
+    : item
+    ? `Save · ${verb[action]} ${validAmount ? amount : "…"} ${item.name}`
+    : bottle
+    ? `Save · ${verb.DRANK} ${validSip ? formatVolume(sipMl) : "…"}`
+    : "Save";
+
+  const actions: Action[] = isEditing ? ["ATE", "DRANK"] : ["ATE", "DRANK", "REFILLED"];
+  const isFurtherOn = (shortDistanceM: number | null) =>
+    moment != null && shortDistanceM != null && shortDistanceM > moment.distanceM + 1;
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-3">
-      <div className="grid grid-cols-2 gap-3">
-        <div className={isSip ? "col-span-2" : ""}>
-          <label className={labelClass}>Item</label>
-          <select value={choice} onChange={(e) => handleChoiceChange(e.target.value)} className={inputClass}>
-            {liquidInstances.length > 0 && (
-              <optgroup label="Drink from a bottle or flask">
-                {liquidInstances.map((i) => (
-                  <option key={i.id} value={`sip:${i.id}`}>
-                    {containerLabel(i.container)} ({formatVolume(remainingMl[i.id] ?? 0)} left)
-                  </option>
-                ))}
-              </optgroup>
-            )}
-            {packedItems.length > 0 && (
-              <optgroup label="Packed">
-                {packedItems.map((item) => (
-                  <option key={item.id} value={`item:${item.id}`}>
-                    {item.name}
-                  </option>
-                ))}
-              </optgroup>
-            )}
-            <optgroup label={packedItems.length > 0 || liquidInstances.length > 0 ? "Other items" : "Items"}>
-              {otherItems.map((item) => (
-                <option key={item.id} value={`item:${item.id}`}>
-                  [{CATEGORY_LABEL[item.category]}] {item.name}
-                </option>
-              ))}
-            </optgroup>
-          </select>
-        </div>
+    <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+      <MomentPicker route={route} aidStations={aidStations} moment={moment} onChange={changeMoment} />
+      {isEditing && pinnedDistanceM != null && Math.abs(pinnedDistanceM - (moment?.distanceM ?? -1)) > 1 && (
+        <button
+          type="button"
+          onClick={() => changeMoment(momentAt(route, pinnedDistanceM))}
+          className="-mt-2 self-start text-xs text-forest-700 underline"
+        >
+          Move to the pinned spot ({formatMiles(pinnedDistanceM)})
+        </button>
+      )}
 
-        {!isSip && (
-          <div>
-            <label className={labelClass}>From</label>
-            <select
-              value={from}
-              onChange={(e) => {
-                setFrom(e.target.value);
-                setFromTouched(true);
-              }}
-              className={inputClass}
-            >
-              <option value="">No container</option>
-              {solidInstances.map((i) => (
-                <option key={i.id} value={i.id}>
-                  {containerLabel(i.container)}
-                  {itemId ? ` (${leftIn(i.id, itemId)} left)` : ""}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
+      <div className={`grid gap-2 ${isEditing ? "grid-cols-2" : "grid-cols-3"}`} role="group" aria-label="What happened">
+        {actions.map((a) => (
+          <button
+            key={a}
+            type="button"
+            aria-pressed={action === a}
+            onClick={() => switchTo(a)}
+            className={`rounded-md border py-2 text-sm ${
+              action === a
+                ? a === "ATE"
+                  ? "border-amber-600 bg-amber-500/10 font-medium text-amber-800"
+                  : "border-sky-700 bg-sky-500/10 font-medium text-sky-800"
+                : "border-black/15 hover:bg-black/5"
+            }`}
+          >
+            {verb[a]}
+          </button>
+        ))}
       </div>
 
-      <div className="grid grid-cols-2 gap-3">
-        {isSip ? (
-          <div>
-            <label className={labelClass}>Volume drunk (ml)</label>
-            <div className="flex gap-2 items-start">
-              <input
-                type="number"
-                min={0}
-                step="any"
-                required
-                value={volumeMl}
-                onChange={(e) => setVolumeMl(e.target.value)}
-                className={inputClass}
-              />
-              {sipInstanceId && (remainingMl[sipInstanceId] ?? 0) > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setVolumeMl(String(Math.round(remainingMl[sipInstanceId])))}
-                  className="mt-1 shrink-0 text-xs rounded-md border border-black/15 dark:border-white/20 px-2 py-2"
-                >
-                  Max
-                </button>
-              )}
-            </div>
-          </div>
-        ) : (
-          <div>
-            <label className={labelClass}>
-              Quantity
-              {selectedItem?.servingUnit ? ` (${selectedItem.servingUnit}s)` : selectedItem?.servingSize ? " (servings)" : ""}
-            </label>
+      {action !== "ATE" && (
+        <div className="flex flex-col gap-2">
+          {bottles.length === 0 && action === "REFILLED" && (
+            <p className="text-sm text-black/60">
+              No bottles on this {isPlan ? "plan" : "run"} yet. Add one under Carrying.
+            </p>
+          )}
+          {bottles.map((b) => {
+            const { leftMl } = bottleAt(b, at, entry);
+            return (
+              <div key={b.id} className="flex items-stretch gap-2">
+                <div className="min-w-0 flex-1">
+                  <Choice
+                    selected={bottleId === b.id}
+                    onClick={() => pickBottle(b.id)}
+                    meta={moment ? (leftMl >= 0.5 ? `~${formatVolume(leftMl)} left` : "empty") : undefined}
+                  >
+                    {containerLabel(b.container)}
+                  </Choice>
+                </div>
+                {action === "DRANK" && !isEditing && moment && leftMl >= 0.5 && (
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => {
+                      // Finishing it here can contradict drinking logged further on.
+                      const short = isPlan ? null : shortfallIfTaken(b, at, { volumeMl: leftMl });
+                      if (short) {
+                        pickBottle(b.id);
+                        setVolumeMl(String(round(leftMl)));
+                      } else {
+                        saveConsumption({ bottle: b, ml: leftMl });
+                      }
+                    }}
+                    title={`${isPlan ? "Drink" : "Drank"} everything left in it`}
+                    className="shrink-0 rounded-md border border-sky-700/40 px-3 text-sm text-sky-800 hover:bg-sky-500/10 disabled:opacity-50"
+                  >
+                    {isPlan ? "Finish it" : "Finished it"}
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {action === "DRANK" && bottle && (
+        <div>
+          <label className={labelClass}>
+            About how much? (ml)
             <input
               type="number"
               min={0}
               step="any"
-              value={quantity}
-              onChange={(e) => setQuantity(e.target.value)}
-              placeholder="e.g. 0.5"
+              value={volumeMl}
+              onChange={(e) => setVolumeMl(e.target.value)}
               className={inputClass}
             />
-            {solidSourceLeft != null && parseFloat(quantity || "0") > solidSourceLeft && (
-              <p className="mt-1 text-xs text-amber-600">
-                Only {solidSourceLeft} left in {fromLabel}
-                {isPlan ? " — the plan will show it running short." : "."}
-              </p>
-            )}
-          </div>
-        )}
-      </div>
-
-      <TimeDistanceFields
-        workoutDurationSec={route.workoutDurationSec}
-        workoutDistanceM={route.workoutDistanceM}
-        paceCurve={route.paceCurve}
-        hours={offsets.hours}
-        minutes={offsets.minutes}
-        seconds={offsets.seconds}
-        distance={offsets.distance}
-        onHoursChange={(hours) => setOffsets((o) => ({ ...o, hours }))}
-        onMinutesChange={(minutes) => setOffsets((o) => ({ ...o, minutes }))}
-        onSecondsChange={(seconds) => setOffsets((o) => ({ ...o, seconds }))}
-        onDistanceChange={(distance) => setOffsets((o) => ({ ...o, distance }))}
-      />
-
-      {!isPlan && (
-        <div>
-          <label className={labelClass}>How&apos;d it go? ({rating}/5)</label>
-          <input
-            type="range"
-            min={1}
-            max={5}
-            value={rating}
-            onChange={(e) => setRating(parseInt(e.target.value, 10))}
-            className="mt-1 w-full"
-          />
+          </label>
+          {sipShortfall && (
+            <p className="mt-2 text-xs text-amber-700">
+              {isFurtherOn(sipShortfall.distanceOffsetM)
+                ? `That leaves too little for the drink ${isPlan ? "planned" : "logged"} at mi ${(
+                    sipShortfall.distanceOffsetM! / 1609.344
+                  ).toFixed(1)}.`
+                : sipShortfall.available < 0.5
+                ? `It ${isPlan ? "will be" : "was"} empty here.`
+                : `Only ${formatVolume(sipShortfall.available)} ${isPlan ? "will be" : "was"} in it here.`}{" "}
+              {isPlan ? (
+                "The plan will show it running short."
+              ) : isFurtherOn(sipShortfall.distanceOffsetM) ? (
+                "If you refilled it in between, log that refill first, then come back to this."
+              ) : isEditing ? (
+                "If you refilled it before this, log that refill first."
+              ) : (
+                <>
+                  Did you refill it before this?{" "}
+                  <button type="button" onClick={() => switchTo("REFILLED")} className="underline">
+                    Log the refill first
+                  </button>
+                </>
+              )}
+            </p>
+          )}
         </div>
       )}
 
-      <div>
-        <label className={labelClass}>Notes</label>
-        <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} className={inputClass} />
-      </div>
+      {action === "REFILLED" && bottle && (
+        <div className="grid grid-cols-2 gap-3">
+          <label className={`${labelClass} col-span-2`}>
+            With
+            <select
+              value={mixId ?? (sameMix ? "" : mixes[0]?.id)}
+              onChange={(e) => setMixId(e.target.value || null)}
+              className={inputClass}
+            >
+              {lastRefill.length > 0 && (
+                <option value="">Same as last time ({lastRefill.map((f) => mixName(f.itemId!)).join(" + ")})</option>
+              )}
+              {mixes.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className={labelClass}>
+            Added (ml)
+            <input
+              type="number"
+              min={0}
+              step="any"
+              value={refillMlText}
+              onChange={(e) => setFillMl(e.target.value)}
+              className={inputClass}
+            />
+          </label>
+          {sameMix ? (
+            <p className="self-end pb-2 text-xs text-black/60">
+              {validFill && fills.map((f) => `${f.quantity} × ${mixName(f.itemId)}`).join(" + ")}
+            </p>
+          ) : (
+            <label className={labelClass}>
+              Servings of mix
+              <input
+                type="number"
+                min={0}
+                step="any"
+                value={mixServings}
+                onChange={(e) => setMixServings(e.target.value)}
+                className={inputClass}
+              />
+            </label>
+          )}
+        </div>
+      )}
+
+      {action !== "REFILLED" && (
+        <div className="flex flex-col gap-2">
+          {action === "ATE" && carried.length > 0 && (
+            <p className={labelClass}>{isPlan ? "You'll be carrying" : "You were carrying"}</p>
+          )}
+          {carried.map((i) => (
+            <Choice
+              key={i.id}
+              selected={itemId === i.id}
+              onClick={() => pickItem(i.id)}
+              meta={`${round(leftOf(i.id))} left`}
+            >
+              {i.name}
+            </Choice>
+          ))}
+          {item && !carried.includes(item) && (
+            <Choice selected onClick={() => pickItem(item.id)}>
+              {item.name}
+            </Choice>
+          )}
+
+          {choosable.length === 0 ? (
+            <p className="text-sm text-black/60">
+              No {action === "ATE" ? "food" : "drinks"} defined yet. Add some on the{" "}
+              <a href="/nutrition" className="underline">
+                nutrition page
+              </a>
+              .
+            </p>
+          ) : (
+            (others.length > 0 || search) && (
+              <div className="relative">
+                <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-black/40" aria-hidden />
+                <input
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key !== "Enter") return;
+                    e.preventDefault();
+                    if (search && results[0]) pickItem(results[0].id);
+                  }}
+                  aria-label="Search items"
+                  placeholder={
+                    action === "DRANK"
+                      ? "Something else (cup at an aid station…)"
+                      : carried.length > 0
+                      ? "Something else (aid table food…)"
+                      : "Search food"
+                  }
+                  className="w-full rounded-md border border-black/15 bg-transparent py-2 pl-9 pr-3 text-sm"
+                />
+              </div>
+            )
+          )}
+          {/* With nothing typed, list items only when there's nothing carried to pick from. */}
+          {(search || (carried.length === 0 && bottle == null && (action === "ATE" || bottles.length === 0))) &&
+            results.map((i) => (
+              <Choice key={i.id} selected={false} onClick={() => pickItem(i.id)} meta={i.brand}>
+                {i.name}
+              </Choice>
+            ))}
+          {search && results.length === 0 && (
+            <p className="text-xs text-black/60">
+              No match. Add it on the{" "}
+              <a href="/nutrition" className="underline">
+                nutrition page
+              </a>
+              .
+            </p>
+          )}
+        </div>
+      )}
+
+      {item && action !== "REFILLED" && (
+        <div className="flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-3 rounded-md bg-black/[0.03] px-3 py-2">
+            <span className="text-sm">
+              How many?
+              {item.servingUnit && <span className="text-xs text-black/60"> ({item.servingUnit})</span>}
+            </span>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                aria-label="One less"
+                disabled={!validAmount || amount <= 1}
+                onClick={() => setQuantity(String(round(amount - 1)))}
+                className="flex h-8 w-8 items-center justify-center rounded-md border border-black/15 bg-white disabled:opacity-40"
+              >
+                <Minus size={14} />
+              </button>
+              <input
+                type="text"
+                inputMode="decimal"
+                aria-label="Quantity"
+                value={quantity}
+                onChange={(e) => /^[0-9]*\.?[0-9]*$/.test(e.target.value) && setQuantity(e.target.value)}
+                className="w-12 bg-transparent text-center text-sm font-semibold tabular-nums"
+              />
+              <button
+                type="button"
+                aria-label="One more"
+                onClick={() => setQuantity(String(round((validAmount ? amount : 0) + 1)))}
+                className="flex h-8 w-8 items-center justify-center rounded-md border border-black/15 bg-white"
+              >
+                <Plus size={14} />
+              </button>
+            </div>
+          </div>
+          {validAmount && nutrientSummary(item, amount) && (
+            <p className="-mt-1 text-xs text-black/60">{nutrientSummary(item, amount)}</p>
+          )}
+
+          {moment && packs.length > 0 && (
+            <div className="flex items-start gap-2 text-xs text-black/60">
+              {source && !sourceShort ? (
+                <PackageCheck size={14} className="mt-0.5 shrink-0 text-forest-700" aria-hidden />
+              ) : (
+                <Info size={14} className="mt-0.5 shrink-0" aria-hidden />
+              )}
+              <div className="min-w-0 flex-1">
+                {choosingSource ? (
+                  <select
+                    autoFocus
+                    aria-label="Where it came from"
+                    value={source?.id ?? ""}
+                    onChange={(e) => {
+                      setChosenSource(e.target.value || null);
+                      setChoosingSource(false);
+                    }}
+                    onBlur={() => setChoosingSource(false)}
+                    className="w-full rounded-md border border-black/15 bg-transparent px-2 py-1"
+                  >
+                    <option value="">Not from a container</option>
+                    {packs.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {containerLabel(p.container)} ({round(leftByPack.get(p.id)?.get(item.id) ?? 0)} left)
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <>
+                    {!source ? (
+                      <>
+                        <span className="font-medium text-black/80">
+                          {leftOf(item.id) > 0 ? "Not taken from your inventory." : "Unplanned item."}
+                        </span>{" "}
+                        {leftOf(item.id) > 0
+                          ? chosenSource === undefined
+                            ? `What you packed is already ${isPlan ? "planned" : "logged"} elsewhere on the route.`
+                            : "It still counts toward your totals."
+                          : "Not in what you packed; it still counts toward your totals."}{" "}
+                        {chosenSource === undefined && packToAddTo && (
+                          <button
+                            type="button"
+                            onClick={() => setChosenSource(packToAddTo.id)}
+                            className="text-forest-700 underline"
+                          >
+                            It was in {containerLabel(packToAddTo.container)}
+                          </button>
+                        )}
+                      </>
+                    ) : sourceShort ? (
+                      isPlan ? (
+                        `From ${containerLabel(source.container)}, which will show as running short.`
+                      ) : (
+                        `From ${containerLabel(source.container)}. What's missing will be added to its starting pack.`
+                      )
+                    ) : (
+                      `From ${containerLabel(source.container)}, ${round(sourceLeft - (validAmount ? amount : 0))} left after this.`
+                    )}{" "}
+                    {(source || chosenSource !== undefined) && (
+                      <button type="button" onClick={() => setChoosingSource(true)} className="underline">
+                        Change
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      <details className="text-sm" open={isEditing || undefined}>
+        <summary className="cursor-pointer select-none text-xs text-black/60">
+          {isPlan || action === "REFILLED" ? "Add a note" : "Add a rating or note"}
+        </summary>
+        <div className="mt-2 flex flex-col gap-3">
+          {!isPlan && action !== "REFILLED" && (
+            <div>
+              <span className={labelClass}>How&apos;d it go down? (1 bad, 5 great)</span>
+              <div className="mt-1 flex gap-1.5">
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    aria-pressed={rating === n}
+                    onClick={() => setRating(rating === n ? null : n)}
+                    className={`h-8 w-8 rounded-md border text-sm ${
+                      rating === n ? "border-forest-700 bg-forest-50 font-medium" : "border-black/15 hover:bg-black/5"
+                    }`}
+                  >
+                    {n}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          <textarea
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            rows={2}
+            aria-label="Notes"
+            placeholder="Notes"
+            className={inputClass}
+          />
+        </div>
+      </details>
 
       {error && <p className="text-sm text-red-600">{error}</p>}
 
       <div className="flex gap-2">
         <button
           type="submit"
-          disabled={submitting}
-          className="self-start rounded-md bg-forest-700 text-white hover:bg-forest-800 px-4 py-2 text-sm font-medium disabled:opacity-50"
+          disabled={!ready || submitting}
+          className="min-w-0 flex-1 rounded-md bg-forest-700 px-4 py-2 text-sm font-medium text-white hover:bg-forest-800 disabled:opacity-50"
         >
-          {submitting ? "Saving…" : isEditing ? "Save changes" : isPlan ? "Add to plan" : "Log it"}
+          {submitLabel}
         </button>
         {onDone && (
-          <button
-            type="button"
-            onClick={onDone}
-            className="self-start rounded-md border border-black/15 dark:border-white/20 px-4 py-2 text-sm font-medium"
-          >
+          <button type="button" onClick={onDone} className={secondaryButton}>
             Cancel
           </button>
+        )}
+      </div>
+
+      <div role="status" className="empty:hidden">
+        {saved && (
+          <p className="text-xs text-black/60">
+            Saved: {saved.text}.{" "}
+            <button type="button" onClick={() => undo(saved.undoUrls)} className="underline">
+              Undo
+            </button>
+          </p>
         )}
       </div>
     </form>

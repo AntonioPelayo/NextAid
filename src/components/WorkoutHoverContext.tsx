@@ -10,8 +10,9 @@ type WorkoutHoverContextValue = {
   pinnedDistanceM: number | null;
   /** hoveredDistanceM, or pinnedDistanceM if set — what components should render. */
   displayDistanceM: number | null;
-  /** Pins at distanceM, or unpins if already pinned. */
+  /** A click at distanceM: pins there. If already pinned, unpins, or moves the pin when `clickMovesPin` is set. */
   togglePinnedDistanceM: (distanceM: number) => void;
+  pinDistanceM: (distanceM: number) => void;
   clearPinnedDistanceM: () => void;
 };
 
@@ -21,13 +22,25 @@ const WorkoutHoverContext = createContext<WorkoutHoverContextValue | null>(null)
 // any one of them highlights the same point (keyed on distance along the
 // route) in the other two. A click freezes ("pins") that point so it survives
 // the pointer leaving.
-export function WorkoutHoverProvider({ children }: { children: ReactNode }) {
+export function WorkoutHoverProvider({
+  children,
+  clickMovesPin = false,
+}: {
+  children: ReactNode;
+  /** While logging, clicking another spot means "here instead", not "unpin". */
+  clickMovesPin?: boolean;
+}) {
   const [hoveredDistanceM, setHoveredDistanceM] = useState<number | null>(null);
   const [pinnedDistanceM, setPinnedDistanceM] = useState<number | null>(null);
 
-  const togglePinnedDistanceM = useCallback((distanceM: number) => {
-    setPinnedDistanceM((prev) => (prev != null ? null : distanceM));
-  }, []);
+  const togglePinnedDistanceM = useCallback(
+    (distanceM: number) => {
+      setPinnedDistanceM((prev) => (prev != null && !clickMovesPin ? null : distanceM));
+    },
+    [clickMovesPin]
+  );
+
+  const pinDistanceM = useCallback((distanceM: number) => setPinnedDistanceM(distanceM), []);
 
   const clearPinnedDistanceM = useCallback(() => setPinnedDistanceM(null), []);
 
@@ -40,9 +53,10 @@ export function WorkoutHoverProvider({ children }: { children: ReactNode }) {
       pinnedDistanceM,
       displayDistanceM,
       togglePinnedDistanceM,
+      pinDistanceM,
       clearPinnedDistanceM,
     }),
-    [hoveredDistanceM, pinnedDistanceM, displayDistanceM, togglePinnedDistanceM, clearPinnedDistanceM]
+    [hoveredDistanceM, pinnedDistanceM, displayDistanceM, togglePinnedDistanceM, pinDistanceM, clearPinnedDistanceM]
   );
 
   return <WorkoutHoverContext.Provider value={value}>{children}</WorkoutHoverContext.Provider>;

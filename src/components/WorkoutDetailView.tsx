@@ -200,6 +200,7 @@ export default async function WorkoutDetailView({
     workoutDurationSec: workout.durationSec,
     workoutDistanceM: workout.distanceM,
     paceCurve,
+    startMs: routeStartMs,
   };
   const editing = isPlan || mode === "edit";
   const editHref = modeHref(`/workouts/${workout.id}`, "edit");
@@ -248,7 +249,7 @@ export default async function WorkoutDetailView({
         plans={plans}
       />
 
-      <WorkoutHoverProvider>
+      <WorkoutHoverProvider clickMovesPin={editing}>
         {editing ? (
           <>
             <NutritionSection
@@ -262,6 +263,7 @@ export default async function WorkoutDetailView({
               instances={workout.containerInstances}
               entries={workout.logEntries}
               warnings={warnings}
+              aidStations={workout.aidStations.map(({ id, name, distanceOffsetM }) => ({ id, name, distanceOffsetM }))}
               // Elements passed from a server component into a client one
               // aren't treated as static JSX there, so React needs keys.
               routeViews={<div key="route" className="contents">{routeViews}</div>}

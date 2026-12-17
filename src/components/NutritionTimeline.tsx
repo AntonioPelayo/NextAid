@@ -10,6 +10,7 @@ import { saveLogEntry } from "@/lib/saveLogEntry";
 import NutritionEntryForm from "@/components/NutritionEntryForm";
 import {
   routeDistance,
+  type AidStationLite,
   type EntryView,
   type InstanceView,
   type NutritionItemLite,
@@ -33,6 +34,8 @@ function TimelineRow({
   route,
   items,
   instances,
+  entries,
+  aidStations,
   entry,
   isShort,
   readOnly,
@@ -42,6 +45,8 @@ function TimelineRow({
   route: RouteContext;
   items: NutritionItemLite[];
   instances: InstanceView[];
+  entries: EntryView[];
+  aidStations: AidStationLite[];
   entry: EntryView;
   isShort: boolean;
   readOnly: boolean;
@@ -49,14 +54,20 @@ function TimelineRow({
   const router = useRouter();
   const [isEditing, setIsEditing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [packedNote, setPackedNote] = useState<string | null>(null);
   const solidInstances = instances.filter((i) => i.container.carryMode !== "LIQUID");
 
   async function changeSource(sourceInstanceId: string) {
     setError(null);
+    setPackedNote(null);
     try {
-      await saveLogEntry("PATCH", `/api/log-entries/${entry.id}`, {
-        sourceInstanceId: sourceInstanceId || null,
-      });
+      const { packed } = await saveLogEntry(
+        "PATCH",
+        `/api/log-entries/${entry.id}`,
+        { sourceInstanceId: sourceInstanceId || null },
+        { autoPack: true }
+      );
+      if (packed) setPackedNote(`Packed ${packed.missing} more in ${packed.containerName} at the start.`);
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to change source");
@@ -77,6 +88,8 @@ function TimelineRow({
           route={route}
           items={items}
           instances={instances}
+          entries={entries}
+          aidStations={aidStations}
           entry={entry}
           onDone={() => setIsEditing(false)}
         />
@@ -147,6 +160,7 @@ function TimelineRow({
           {kind === "ACTIVITY" && entry.rating != null && <span className={chip}>{entry.rating}/5</span>}
         </div>
         {entry.notes && <p className="mt-1 text-xs text-black/60 dark:text-white/60">{entry.notes}</p>}
+        {packedNote && <p className="mt-1 text-xs text-black/60">{packedNote}</p>}
         {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
       </div>
 
@@ -181,6 +195,7 @@ export default function NutritionTimeline({
   items,
   instances,
   entries,
+  aidStations = [],
   shortEntryIds,
   readOnly = false,
   emptyState,
@@ -191,6 +206,8 @@ export default function NutritionTimeline({
   items: NutritionItemLite[];
   instances: InstanceView[];
   entries: EntryView[];
+  /** For the edit form's shortcuts; not needed when read-only. */
+  aidStations?: AidStationLite[];
   shortEntryIds: Set<string>;
   /** Review mode: no editing, deleting or re-sourcing. */
   readOnly?: boolean;
@@ -218,6 +235,8 @@ export default function NutritionTimeline({
           route={route}
           items={items}
           instances={instances}
+          entries={entries}
+          aidStations={aidStations}
           entry={entry}
           isShort={shortEntryIds.has(entry.id)}
           readOnly={readOnly}

@@ -16,17 +16,22 @@ const createSchema = z.object({
   notes: z.string().optional(),
 });
 
+// One refill can be several mixes at once, saved together or not at all.
+const bodySchema = z.union([z.object({ fills: z.array(createSchema).min(1) }), createSchema]);
+
 export async function POST(req: NextRequest) {
   const body = await req.json();
-  const parsed = createSchema.safeParse(body);
+  const parsed = bodySchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
 
   // Adding inventory can't overdraw anything, so no ledger check is needed.
-  const event = await prisma.containerEvent.create({
-    data: parsed.data,
-    include: { item: true },
-  });
-  return NextResponse.json(event, { status: 201 });
+  const create = (data: z.infer<typeof createSchema>) =>
+    prisma.containerEvent.create({ data, include: { item: true } });
+  if ("fills" in parsed.data) {
+    const events = await prisma.$transaction(parsed.data.fills.map(create));
+    return NextResponse.json(events, { status: 201 });
+  }
+  return NextResponse.json(await create(parsed.data), { status: 201 });
 }

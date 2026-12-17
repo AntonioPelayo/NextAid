@@ -118,7 +118,8 @@ export default function FuelingTimeline({
   const defaultKey = availableMetrics[0]?.key ?? "calories";
   const [metricKey, setMetricKey] = useState<keyof FuelingTotals>(defaultKey);
   const [xAxisMode, setXAxisMode] = useState<XAxisMode>("distance");
-  const { displayDistanceM, setHoveredDistanceM, pinnedDistanceM, togglePinnedDistanceM } = useWorkoutHover();
+  const { displayDistanceM, setHoveredDistanceM, pinnedDistanceM, togglePinnedDistanceM, clearPinnedDistanceM } =
+    useWorkoutHover();
   const [hoveredMarkerId, setHoveredMarkerId] = useState<string | null>(null);
 
   const metric = METRICS.find((m) => m.key === metricKey) ?? METRICS[0];
@@ -402,7 +403,7 @@ export default function FuelingTimeline({
         {pinnedDistanceM != null && (
           <button
             type="button"
-            onClick={() => togglePinnedDistanceM(pinnedDistanceM)}
+            onClick={clearPinnedDistanceM}
             className="absolute top-1 right-1 z-10 rounded-md border border-black/10 dark:border-white/10 bg-background px-1.5 py-0.5 text-[10px] text-black/50 dark:text-white/50 hover:text-black/80 dark:hover:text-white/80"
           >
             Unpin ×
