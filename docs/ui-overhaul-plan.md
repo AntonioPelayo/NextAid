@@ -75,6 +75,8 @@ Status: reviewed 2026-12-17. Nothing is built yet, and open questions below need
    **Done 2026-12-17:** each card shows the plan's rate (plan total over the run's actual time) and a % of plan bar, which
    replaces the separate bar chart.
 4. **Map and elevation polish:** topo tiles, legend, mile labels, grouped aid station popups, highlight band.
+   **Done 2026-12-17:** topo/streets switch, legend, mile labels, start/finish, scale, one marker per stop with a combined
+   popup. Not built: highlight band. OpenTopoMap is a volunteer service; pick a tile provider before going online.
 5. **Planned vs actual v2:** nutrient amounts, mile column, Late/Early.
    **Done 2026-12-17:** Late/Early beyond 5 min of when the planned mile was passed (half a mile without timing), carbs
    vs. plan per row with a total, and closest-pair matching.

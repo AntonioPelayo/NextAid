@@ -49,6 +49,8 @@ Likely shape: the same `NutritionItem` table with `source: CATALOG | USER` and a
 - **Secrets** go in the host's environment settings, not in git.
 - **Dependencies:** updated 2026-12-17 (`npm audit` clean). Rerun it right before launch. The `overrides` entry in
   `package.json` pins a patched `effect` for Prisma's CLI; drop it once Prisma ships one itself.
+- **Map tiles:** the topo and street tiles come from volunteer-run servers (OpenTopoMap, OpenStreetMap) that aren't meant
+  for production traffic. Choose a paid or self-hosted provider.
 - **Before public launch:** backups, rate limits and upload size limits for GPX, account deletion and data export, a
   privacy page, and a tile provider (OpenStreetMap's public tile server isn't meant for production traffic).
 

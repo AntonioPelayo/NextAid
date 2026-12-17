@@ -14,7 +14,7 @@ import {
 import { computeFuelingSummary } from "@/lib/fuelingMath";
 import { logEntryInclude } from "@/lib/consumptionRules";
 import { sipNutrition } from "@/lib/inventory";
-import { containerContents, type PlanWarning } from "@/lib/nutritionView";
+import { containerContents, routeDistance, type PlanWarning } from "@/lib/nutritionView";
 import { timelineEvents } from "@/lib/timeline";
 import type { NutritionMarker } from "@/components/RouteMap";
 import NutritionSection from "@/components/NutritionSection";
@@ -105,6 +105,12 @@ export default async function WorkoutDetailView({
     : workout.startedAt
     ? workout.startedAt.getTime()
     : null;
+  const route = {
+    workoutDurationSec: workout.durationSec,
+    workoutDistanceM: workout.distanceM,
+    paceCurve,
+    startMs: isPlan ? workout.plannedStartAt?.getTime() ?? null : routeStartMs,
+  };
   const nutritionMarkers: NutritionMarker[] = [];
 
   function markerAt(
@@ -137,7 +143,7 @@ export default async function WorkoutDetailView({
         })
       : markerAt(`log-${entry.id}`, entry, {
           category: "HYDRATION",
-          subtype: "other",
+          subtype: "water",
           label: `Drank ${formatVolume(entry.volumeMl ?? 0)} from ${source ?? "a container"}`,
         });
     if (marker) nutritionMarkers.push(marker);
@@ -147,7 +153,7 @@ export default async function WorkoutDetailView({
   for (const instance of workout.containerInstances) {
     if (instance.container.carryMode !== "LIQUID") continue;
     for (const fill of instance.events) {
-      if (!fill.item) continue;
+      if (!fill.item || !(routeDistance(fill, route) > 0)) continue; // filled before setting off
       const marker = markerAt(`fill-${fill.id}`, fill, {
         category: "HYDRATION",
         subtype: fill.item.subtype,
@@ -221,12 +227,6 @@ export default async function WorkoutDetailView({
         )
       : null;
 
-  const route = {
-    workoutDurationSec: workout.durationSec,
-    workoutDistanceM: workout.distanceM,
-    paceCurve,
-    startMs: isPlan ? workout.plannedStartAt?.getTime() ?? null : routeStartMs,
-  };
   const aidStations = workout.aidStations.map(({ id, name, distanceOffsetM }) => ({ id, name, distanceOffsetM }));
   const eventCount = timelineEvents(workout.logEntries, workout.containerInstances, route).length;
   const editing = isPlan || mode === "edit";

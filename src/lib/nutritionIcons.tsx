@@ -25,14 +25,9 @@ const FOOD_SUBTYPE_ICON: Record<string, LucideIcon> = {
 };
 const FOOD_COLOR = "#d97706";
 
-const HYDRATION_SUBTYPE_COLOR: Record<string, string> = {
-  water: "#0ea5e9",
-  electrolyte: "#10b981",
-  drink_mix: "#8b5cf6",
-};
-const HYDRATION_DEFAULT_COLOR = "#64748b";
+const HYDRATION_COLOR = "#0ea5e9";
 
-const AID_STATION_COLOR = "#dc2626";
+const AID_STATION_COLOR = "#0f766e";
 
 export function iconAndColorFor(
   category: NutritionCategory,
@@ -44,5 +39,5 @@ export function iconAndColorFor(
   if (category === "AID_STATION") {
     return { Icon: Flag, color: AID_STATION_COLOR };
   }
-  return { Icon: Droplet, color: HYDRATION_SUBTYPE_COLOR[subtype] ?? HYDRATION_DEFAULT_COLOR };
+  return { Icon: Droplet, color: HYDRATION_COLOR };
 }

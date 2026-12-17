@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { iconAndColorFor, type NutritionCategory } from "@/lib/nutritionIcons";
 import { timeAtDistance, type PaceCurvePoint } from "@/lib/routeGeo";
 import { formatDuration } from "@/lib/format";
+import { groupMarkers } from "@/lib/markers";
 import { useWorkoutHover } from "@/components/WorkoutHoverContext";
 
 export type ElevationPoint = { distanceM: number; ele: number };
@@ -30,7 +31,7 @@ const PAD_TOP = 12;
 const PAD_BOTTOM = 24;
 const PLOT_W = WIDTH - PAD_LEFT - PAD_RIGHT;
 const PLOT_H = HEIGHT - PAD_TOP - PAD_BOTTOM;
-const ACCENT = "#2563eb";
+const ACCENT = "#2f5d3c";
 
 function metersToFeet(m: number): number {
   return m * 3.28084;
@@ -64,6 +65,8 @@ export default function ElevationProfile({ series, markers = [], paceCurve = nul
   const { displayDistanceM, setHoveredDistanceM, pinnedDistanceM, togglePinnedDistanceM, clearPinnedDistanceM } =
     useWorkoutHover();
   const [hoveredMarkerId, setHoveredMarkerId] = useState<string | null>(null);
+
+  const groups = useMemo(() => groupMarkers(markers), [markers]);
 
   const totalDistanceM = series.length > 0 ? series[series.length - 1].distanceM : 0;
   const elevations = series.map((p) => p.ele);
@@ -212,20 +215,20 @@ export default function ElevationProfile({ series, markers = [], paceCurve = nul
           </div>
         )}
 
-        {markers.map((m) => {
+        {groups.map(({ id, lead: m, others }) => {
           const { Icon, color } = iconAndColorFor(m.category, m.subtype);
           const ele = elevationAt(series, m.distanceM);
           const leftPct = (xScale(m.distanceM) / WIDTH) * 100;
           const topPct = (yScale(ele) / HEIGHT) * 100;
           return (
             <div
-              key={m.id}
+              key={id}
               className="absolute -translate-x-1/2 -translate-y-1/2"
               style={{ left: `${leftPct}%`, top: `${topPct}%` }}
             >
               <button
                 type="button"
-                title={m.label}
+                aria-label={[m, ...others].map((e) => e.label).join(", ")}
                 onMouseEnter={() => setHoveredMarkerId(m.id)}
                 onMouseLeave={() => setHoveredMarkerId(null)}
                 onFocus={() => setHoveredMarkerId(m.id)}
@@ -241,7 +244,9 @@ export default function ElevationProfile({ series, markers = [], paceCurve = nul
                   const timeSec = paceCurve ? timeAtDistance(paceCurve, m.distanceM) : null;
                   return (
                     <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 rounded-md border border-black/10 dark:border-white/10 bg-background px-2 py-1 text-xs shadow-sm whitespace-nowrap pointer-events-none z-10">
-                      <div>{m.label}</div>
+                      {[m, ...others].map((e) => (
+                        <div key={e.id}>{e.label}</div>
+                      ))}
                       <div className="text-black/50 dark:text-white/50">
                         {metersToMiles(m.distanceM).toFixed(2)}mi
                         {timeSec != null ? ` · ${formatDuration(timeSec)}` : ""}

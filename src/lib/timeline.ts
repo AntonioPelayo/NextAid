@@ -42,7 +42,7 @@ export type TimelineStation = {
 export type TimelineRow = TimelineEvent | TimelineStation;
 
 /** Events this close to an aid station (0.1 mi) happened at it. */
-const AT_STATION_M = 161;
+export const AT_STATION_M = 161;
 
 /** Drinks that left the bottle empty. */
 function finishingDrinks(instance: InstanceView): Set<string> {

@@ -1,14 +1,27 @@
 "use client";
 
 import "leaflet/dist/leaflet.css";
-import { MapContainer, TileLayer, Polyline, CircleMarker, Marker, Popup, useMap } from "react-leaflet";
+import {
+  CircleMarker,
+  LayersControl,
+  MapContainer,
+  Marker,
+  Polyline,
+  Popup,
+  ScaleControl,
+  TileLayer,
+  useMap,
+} from "react-leaflet";
 import { useEffect, useMemo } from "react";
-import { divIcon, type LatLng, type LatLngExpression, type LatLngBoundsExpression } from "leaflet";
+import { divIcon, latLng, type LatLng, type LatLngExpression, type LatLngBoundsExpression } from "leaflet";
 import { renderToStaticMarkup } from "react-dom/server";
 import { iconAndColorFor, type NutritionCategory } from "@/lib/nutritionIcons";
-import { formatDistance, formatDuration } from "@/lib/format";
+import { formatClock, formatMiles, formatTimeOfDay } from "@/lib/format";
+import { groupMarkers, mileLabels } from "@/lib/markers";
 import { pointAtDistance, type RoutePoint } from "@/lib/routeGeo";
 import { useWorkoutHover } from "@/components/WorkoutHoverContext";
+
+const ROUTE_COLOR = "#2f5d3c"; // forest-700
 
 export type NutritionMarker = {
   id: string;
@@ -79,6 +92,49 @@ function nutritionDivIcon(category: NutritionCategory, subtype: string) {
   });
 }
 
+/** A label on the route: a mile number, or S, F or S/F for start and finish. */
+function labelIcon(label: string, filled: boolean) {
+  const width = label.length > 2 ? 30 : 20;
+  const html = renderToStaticMarkup(
+    <div
+      style={{
+        background: filled ? ROUTE_COLOR : "white",
+        color: filled ? "white" : ROUTE_COLOR,
+        border: `2px solid ${ROUTE_COLOR}`,
+        borderRadius: "9999px",
+        width,
+        height: 20,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        font: "600 10px/1 var(--font-geist-sans), sans-serif",
+      }}
+    >
+      {label}
+    </div>
+  );
+  return divIcon({ html, className: "", iconSize: [width, 20], iconAnchor: [width / 2, 10] });
+}
+
+const LEGEND: { category: NutritionCategory; label: string }[] = [
+  { category: "FOOD", label: "Food" },
+  { category: "HYDRATION", label: "Drink" },
+  { category: "AID_STATION", label: "Aid station" },
+];
+
+/** Start and finish closer than this share one label. */
+const LOOP_M = 200;
+
+function when(m: NutritionMarker): string {
+  const time =
+    m.clockTimeMs != null
+      ? formatTimeOfDay(m.clockTimeMs)
+      : m.timeOffsetSec != null
+      ? formatClock(m.timeOffsetSec)
+      : null;
+  return [formatMiles(m.distanceM), time].filter(Boolean).join(" · ");
+}
+
 function FitBounds({ bounds }: { bounds: LatLngBoundsExpression }) {
   const map = useMap();
   useEffect(() => {
@@ -110,6 +166,29 @@ export default function RouteMap({ points, markers = [], distances, heightClass 
   const positions: LatLngExpression[] = useMemo(() => points.map((p) => [p.lat, p.lon]), [points]);
   const bounds: LatLngBoundsExpression = positions as LatLngBoundsExpression;
 
+  const groups = useMemo(() => groupMarkers(markers), [markers]);
+  const miles = useMemo(() => {
+    if (!distances || distances.length !== points.length || distances.length === 0) return [];
+    return mileLabels(distances[distances.length - 1]).flatMap(({ mile, distanceM }) => {
+      const at = pointAtDistance(points as RoutePoint[], distances, distanceM);
+      return at ? [{ mile, position: [at.lat, at.lon] as [number, number], icon: labelIcon(String(mile), false) }] : [];
+    });
+  }, [points, distances]);
+  const ends = useMemo(() => {
+    if (points.length === 0) return [];
+    const at = (p: { lat: number; lon: number }): [number, number] => [p.lat, p.lon];
+    const start = at(points[0]);
+    const finish = at(points[points.length - 1]);
+    if (latLng(start).distanceTo(finish) <= LOOP_M) {
+      return [{ label: "S/F", position: start, icon: labelIcon("S/F", true) }];
+    }
+    return [
+      { label: "F", position: finish, icon: labelIcon("F", true) },
+      { label: "S", position: start, icon: labelIcon("S", true) },
+    ];
+  }, [points]);
+  const legend = LEGEND.filter(({ category }) => markers.some((m) => m.category === category));
+
   const polylineEventHandlers = useMemo(() => {
     if (!distances) return undefined;
     return {
@@ -134,53 +213,85 @@ export default function RouteMap({ points, markers = [], distances, heightClass 
   }
 
   const start = positions[0];
-  const end = positions[positions.length - 1];
 
   return (
-    <div className={`${heightClass} rounded-xl overflow-hidden border border-black/10 bg-white`}>
-      <MapContainer
-        center={start}
-        zoom={13}
-        scrollWheelZoom={true}
-        style={{ height: "100%", width: "100%" }}
-      >
-        <TileLayer
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-        />
+    // `isolate` keeps Leaflet's high z-indexes under the rest of the page.
+    <div className={`${heightClass} relative isolate overflow-hidden rounded-xl border border-black/10 bg-white`}>
+      <MapContainer center={start} zoom={13} scrollWheelZoom={true} style={{ height: "100%", width: "100%" }}>
+        <LayersControl position="topright">
+          <LayersControl.BaseLayer checked name="Topo">
+            <TileLayer
+              attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, SRTM | Style: &copy; <a href="https://opentopomap.org">OpenTopoMap</a> (<a href="https://creativecommons.org/licenses/by-sa/3.0/">CC-BY-SA</a>)'
+              url="https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png"
+              maxZoom={17}
+            />
+          </LayersControl.BaseLayer>
+          <LayersControl.BaseLayer name="Streets">
+            <TileLayer
+              attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+              url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+              maxZoom={19}
+            />
+          </LayersControl.BaseLayer>
+        </LayersControl>
+        <ScaleControl position="topleft" metric={false} />
+
+        {/* White edge so the route stands out from trails and contour lines. */}
+        <Polyline positions={positions} pathOptions={{ color: "white", weight: 8, opacity: 0.9 }} interactive={false} />
+        <Polyline positions={positions} pathOptions={{ color: ROUTE_COLOR, weight: 4 }} interactive={false} />
+        {/* Invisible and wide, so hovering and clicking don't need precision. */}
         <Polyline
           positions={positions}
-          pathOptions={{ color: "#2563eb", weight: 4 }}
+          pathOptions={{ color: ROUTE_COLOR, weight: 24, opacity: 0 }}
           eventHandlers={polylineEventHandlers}
         />
-        <CircleMarker center={start} radius={6} pathOptions={{ color: "#16a34a", fillOpacity: 1 }} />
-        <CircleMarker center={end} radius={6} pathOptions={{ color: "#dc2626", fillOpacity: 1 }} />
+
+        {miles.map((m) => (
+          <Marker key={m.mile} position={m.position} icon={m.icon} interactive={false} keyboard={false} zIndexOffset={-1000} />
+        ))}
+        {ends.map((e) => (
+          <Marker key={e.label} position={e.position} icon={e.icon} interactive={false} keyboard={false} zIndexOffset={-900} />
+        ))}
+
         {hoverPoint && (
           <CircleMarker
             center={[hoverPoint.lat, hoverPoint.lon]}
             radius={8}
-            pathOptions={{ color: "#f59e0b", fillColor: "#f59e0b", fillOpacity: 1, weight: 2 }}
+            pathOptions={{ color: "white", fillColor: "#f59e0b", fillOpacity: 1, weight: 2 }}
             interactive={false}
           />
         )}
-        {markers.map((m) => (
-          <Marker
-            key={m.id}
-            position={[m.lat, m.lon]}
-            icon={iconCache.get(`${m.category}:${m.subtype}`)}
-          >
-            <Popup>
-              <div className="text-xs text-black/60">
-                {m.clockTimeMs != null ? `${new Date(m.clockTimeMs).toLocaleTimeString()} · ` : ""}
-                {m.timeOffsetSec != null ? `${formatDuration(m.timeOffsetSec)} · ` : ""}
-                {formatDistance(m.distanceM)}
-              </div>
-              <div>{m.label}</div>
-            </Popup>
-          </Marker>
-        ))}
+        {groups.map(({ id, lead, others }) => {
+          const isStation = lead.category === "AID_STATION";
+          const events = isStation ? others : [lead, ...others];
+          return (
+            <Marker key={id} position={[lead.lat, lead.lon]} icon={iconCache.get(`${lead.category}:${lead.subtype}`)}>
+              <Popup>
+                <div className="text-xs text-black/60">{when(lead)}</div>
+                {isStation && <div className="font-semibold">{lead.label}</div>}
+                {events.map((m) => (
+                  <div key={m.id}>{m.label}</div>
+                ))}
+              </Popup>
+            </Marker>
+          );
+        })}
         <FitBounds bounds={bounds} />
       </MapContainer>
+
+      {legend.length > 0 && (
+        <ul className="pointer-events-none absolute bottom-10 right-2 z-[1000] flex gap-3 rounded-md bg-white/90 px-2 py-1 text-xs shadow-sm">
+          {legend.map(({ category, label }) => (
+            <li key={category} className="flex items-center gap-1">
+              <span
+                className="h-2.5 w-2.5 rounded-full"
+                style={{ backgroundColor: iconAndColorFor(category, "").color }}
+              />
+              {label}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
