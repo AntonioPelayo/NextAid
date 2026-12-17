@@ -63,6 +63,14 @@ Status: reviewed 2026-12-17. Nothing is built yet, and open questions below need
 6. **Carrying inventory summary:** start → finish by item.
 7. **Notes** (if wanted).
 
+**Lists (done 2026-12-17, slotted in after step 1):** Activities is a table with a route outline per run, gain, carbs/hr
+(water/hr for drink-only runs), linked plan, and All / With plan / Not logged filters. Plans are cards with an
+elevation profile, aid stations as bands, and a shortfall / "fueling not started" status. New columns on `Workout`:
+`previewRoute`, `previewElevation`, `elevationGainM` (computed at upload, backfilled on first list load) and
+`plannedStartAt` (the race start, set on the plan header; future dates show under Upcoming with a countdown).
+Question 5 is partly answered by this: plans have an optional start time, and planned clock times can use it in step 2.
+Not built from the list mockups: "Plan off by −19 g/hr" (needs planned rates, step 3) and the Upload GPX modal.
+
 ## Open questions for the user
 
 1. **Where do logging and editing live?** The mockup is read-only. Proposal: **Review** = this read view;
