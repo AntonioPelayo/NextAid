@@ -67,6 +67,10 @@ Status: reviewed 2026-12-17. Nothing is built yet, and open questions below need
    Not built: typing a time of day, Note events.
 2. **Event timeline v2:** clock times, Start/Finish, drink contents, aid station grouping, selection synced with
    the map and elevation profile.
+   **Done 2026-12-17** (`lib/timeline.ts`, `NutritionTimeline`): time of day (elapsed time on plans or when there's no
+   start time), Start/Finish, mid-route refills as rows that move or delete as one unit (`PUT /api/container-events`),
+   "Finished" bottles, nutrients per drink, events within 0.1 mi of an aid station grouped under it with stop length.
+   Clicking a row pins its spot on the map and profile. Not built: collapsing groups, the "All events" filter.
 3. **Fueling review:** planned vs actual per-hour cards and the % of plan bar chart.
 4. **Map and elevation polish:** topo tiles, legend, mile labels, grouped aid station popups, highlight band.
 5. **Planned vs actual v2:** nutrient amounts, mile column, Late/Early.

@@ -171,20 +171,19 @@ export async function validateLogEntry(
 }
 
 /**
- * Validates replacing (or, with `replacement` null, deleting) a FILL event:
- * on an activity, what was already consumed from the container must still fit.
+ * Validates removing FILL events and adding others in their place (either can
+ * be empty): on an activity, what was already consumed must still fit.
  */
 export async function validateFillChange(
   instanceId: string,
-  fillId: string | null,
-  replacement: ContainerFillInput | null
+  removeIds: string[],
+  added: ContainerFillInput[]
 ): Promise<string | null> {
   const instance = await loadInstance(instanceId);
   if (!instance) return "Container not found";
   if (instance.workout.kind === "PLAN") return null;
 
-  const fills: ContainerFillInput[] = instance.events.filter((f) => f.id !== fillId);
-  if (replacement) fills.push(replacement);
+  const fills: ContainerFillInput[] = [...instance.events.filter((f) => !removeIds.includes(f.id)), ...added];
   const shortfalls = shortfallsOf(
     instance.container.carryMode,
     fills,

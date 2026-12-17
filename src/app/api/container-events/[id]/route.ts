@@ -31,7 +31,7 @@ export async function PATCH(
     : null;
 
   // Shrinking or moving a fill must still cover what was already consumed.
-  const error = await validateFillChange(current.instanceId, id, { ...merged, item });
+  const error = await validateFillChange(current.instanceId, [id], [{ ...merged, item }]);
   if (error) return NextResponse.json({ error }, { status: 400 });
 
   const event = await prisma.containerEvent.update({
@@ -50,7 +50,7 @@ export async function DELETE(
   const current = await prisma.containerEvent.findUnique({ where: { id } });
   if (!current) return NextResponse.json({ ok: true });
 
-  const error = await validateFillChange(current.instanceId, id, null);
+  const error = await validateFillChange(current.instanceId, [id], []);
   if (error) return NextResponse.json({ error }, { status: 400 });
 
   await prisma.containerEvent.delete({ where: { id } });

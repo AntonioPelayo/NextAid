@@ -3,6 +3,7 @@ import {
   computeContainerState,
   computeSolidInventoryState,
   sortLedger,
+  type ContainerFillInput,
   type ContainerLedgerEvent,
   type Shortfall,
 } from "@/lib/containerMath";
@@ -64,7 +65,7 @@ export function itemsLeftAt(instance: InstanceView, moment: Moment, exclude?: Ex
 }
 
 /** Fills this close together, with no drinking in between, are one refill. */
-const SAME_STOP_M = 100;
+export const SAME_STOP_M = 100;
 
 /** The last refill in a bottle's history: one or more fills, e.g. half electrolyte and half drink mix. */
 function lastRefillIn(history: ContainerLedgerEvent[]): ContainerLedgerEvent[] {
@@ -93,12 +94,12 @@ export function bottleAt(
 
 export type MixPortion = { itemId: string; quantity: number; volumeMl: number };
 
-export function refillVolume(refill: ContainerLedgerEvent[]): number {
+export function refillVolume(refill: ContainerFillInput[]): number {
   return refill.reduce((sum, f) => sum + (f.volumeMl ?? 0), 0);
 }
 
 /** The same mix as an earlier refill, scaled to a volume. The portions add up to it exactly. */
-export function sameMixAgain(refill: ContainerLedgerEvent[], volumeMl: number): MixPortion[] {
+export function sameMixAgain(refill: ContainerFillInput[], volumeMl: number): MixPortion[] {
   const scale = volumeMl / refillVolume(refill);
   let restMl = volumeMl;
   return refill.map((f, i) => {

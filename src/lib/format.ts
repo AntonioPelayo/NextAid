@@ -54,3 +54,10 @@ export function formatClock(totalSec: number): string {
 export function formatElevation(meters: number): string {
   return `${Math.round(meters * 3.28084).toLocaleString("en-US")} ft`;
 }
+
+const timeOfDay = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" });
+
+/** "11:02 AM" */
+export function formatTimeOfDay(ms: number): string {
+  return timeOfDay.format(ms);
+}

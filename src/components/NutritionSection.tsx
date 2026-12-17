@@ -4,6 +4,7 @@ import { useRef, useState, type ReactNode } from "react";
 import CarryingStrip from "@/components/CarryingStrip";
 import NutritionEntryForm from "@/components/NutritionEntryForm";
 import NutritionTimeline from "@/components/NutritionTimeline";
+import { timelineEvents } from "@/lib/timeline";
 import Card from "@/components/ui/Card";
 import type {
   AidStationLite,
@@ -51,6 +52,7 @@ export default function NutritionSection({
   fueling: ReactNode;
 }) {
   const isPlan = kind === "PLAN";
+  const eventCount = timelineEvents(entries, instances, route).length;
   // Bumped to remount the form with a new preset source (container Eat/Drink).
   const [formKey, setFormKey] = useState(0);
   const [presetSource, setPresetSource] = useState<string | null>(null);
@@ -88,7 +90,7 @@ export default function NutritionSection({
 
       <Card
         title={isPlan ? "Planned, in route order" : "Timeline"}
-        meta={entries.length > 0 ? `· ${entries.length} ${entries.length === 1 ? "event" : "events"}` : undefined}
+        meta={eventCount > 0 ? `· ${eventCount} ${eventCount === 1 ? "event" : "events"}` : undefined}
         bodyClassName=""
       >
         <NutritionTimeline

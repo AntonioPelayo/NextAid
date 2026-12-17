@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { formatClock } from "@/lib/format";
+import { formatClock, formatTimeOfDay } from "@/lib/format";
 import {
   momentAt,
   momentAtTime,
@@ -124,10 +124,7 @@ export default function MomentPicker({
           {!moment
             ? "Click the map or elevation profile, or type a spot."
             : moment.timeSec != null && route.startMs != null
-            ? new Date(route.startMs + moment.timeSec * 1000).toLocaleTimeString([], {
-                hour: "numeric",
-                minute: "2-digit",
-              }) + ` (+${formatClock(moment.timeSec)})`
+            ? `${formatTimeOfDay(route.startMs + moment.timeSec * 1000)} (+${formatClock(moment.timeSec)})`
             : ""}
         </span>
         <select

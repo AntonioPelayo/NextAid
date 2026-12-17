@@ -14,6 +14,7 @@ import {
 import { computeFuelingSummary } from "@/lib/fuelingMath";
 import { logEntryInclude } from "@/lib/consumptionRules";
 import { containerContents, type PlanWarning } from "@/lib/nutritionView";
+import { timelineEvents } from "@/lib/timeline";
 import type { NutritionMarker } from "@/components/RouteMap";
 import NutritionSection from "@/components/NutritionSection";
 import AidStationForm from "@/components/AidStationForm";
@@ -200,8 +201,10 @@ export default async function WorkoutDetailView({
     workoutDurationSec: workout.durationSec,
     workoutDistanceM: workout.distanceM,
     paceCurve,
-    startMs: routeStartMs,
+    startMs: isPlan ? workout.plannedStartAt?.getTime() ?? null : routeStartMs,
   };
+  const aidStations = workout.aidStations.map(({ id, name, distanceOffsetM }) => ({ id, name, distanceOffsetM }));
+  const eventCount = timelineEvents(workout.logEntries, workout.containerInstances, route).length;
   const editing = isPlan || mode === "edit";
   const editHref = modeHref(`/workouts/${workout.id}`, "edit");
 
@@ -263,7 +266,7 @@ export default async function WorkoutDetailView({
               instances={workout.containerInstances}
               entries={workout.logEntries}
               warnings={warnings}
-              aidStations={workout.aidStations.map(({ id, name, distanceOffsetM }) => ({ id, name, distanceOffsetM }))}
+              aidStations={aidStations}
               // Elements passed from a server component into a client one
               // aren't treated as static JSX there, so React needs keys.
               routeViews={<div key="route" className="contents">{routeViews}</div>}
@@ -313,9 +316,7 @@ export default async function WorkoutDetailView({
                   className="flex flex-col lg:absolute lg:inset-0"
                   title="Timeline"
                   meta={
-                    workout.logEntries.length > 0
-                      ? `· ${workout.logEntries.length} ${workout.logEntries.length === 1 ? "event" : "events"}`
-                      : undefined
+                    eventCount > 0 ? `· ${eventCount} ${eventCount === 1 ? "event" : "events"}` : undefined
                   }
                   bodyClassName="min-h-0 flex-1 overflow-y-auto"
                 >
@@ -326,6 +327,7 @@ export default async function WorkoutDetailView({
                     items={items}
                     instances={workout.containerInstances}
                     entries={workout.logEntries}
+                    aidStations={aidStations}
                     shortEntryIds={new Set(warnings.map((w) => w.eventId))}
                     readOnly
                     emptyState={
