@@ -30,6 +30,7 @@ yarn-error.log*
 /src/generated/prisma
 /dev.db
 /dev.db-journal
+/backups/
 
 # agents
 AGENTS.md
