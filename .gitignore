@@ -9,7 +9,8 @@
 /build
 
 # misc
-docs/
+docs/mockups/
+docs/app-mockups/
 .DS_Store
 *.pem
 
