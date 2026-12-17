@@ -8,9 +8,9 @@ const STATUS_LABEL: Record<PlanDiffRow["status"], string> = {
 };
 
 const STATUS_CLASS: Record<PlanDiffRow["status"], string> = {
-  matched: "text-black/60 dark:text-white/60",
-  missed: "text-red-600",
-  extra: "text-amber-600",
+  matched: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400",
+  missed: "bg-red-500/15 text-red-700 dark:text-red-400",
+  extra: "bg-amber-500/15 text-amber-700 dark:text-amber-400",
 };
 
 function amount(unit: PlanDiffRow["item"]["unit"], quantity: number): string {
@@ -70,8 +70,10 @@ export default function PlanDiff({ rows, planName }: { rows: PlanDiffRow[]; plan
                     }`
                   : "—"}
               </td>
-              <td className={`py-1.5 ${STATUS_CLASS[row.status]}`}>
-                {STATUS_LABEL[row.status]}
+              <td className="py-1.5">
+                <span className={`rounded-full px-2 py-0.5 text-xs ${STATUS_CLASS[row.status]}`}>
+                  {STATUS_LABEL[row.status]}
+                </span>
               </td>
             </tr>
           ))}

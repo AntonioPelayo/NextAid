@@ -80,8 +80,8 @@ export default function NutritionSection({
             />
           </div>
 
-          <div ref={formRef}>
-            <h3 className="text-sm font-medium mb-2 text-black/70 dark:text-white/70">
+          <div ref={formRef} className="self-start rounded-lg border border-black/10 dark:border-white/10 p-4">
+            <h3 className="text-sm font-medium mb-3 text-black/70 dark:text-white/70">
               {isPlan ? "Plan to eat or drink" : "Log what you ate or drank"}
             </h3>
             <NutritionEntryForm

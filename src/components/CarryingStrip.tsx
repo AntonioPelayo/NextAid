@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Pencil } from "lucide-react";
+import { Pencil, Trash2 } from "lucide-react";
 import { formatDistance, formatOffset, formatVolume } from "@/lib/format";
 import TimeDistanceFields, {
   clampToWorkoutBounds,
@@ -84,12 +84,16 @@ function AddContainerForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-2">
-      <div className="flex items-end gap-2">
+    <form
+      onSubmit={handleSubmit}
+      className="flex flex-col justify-center gap-2 rounded-lg border border-dashed border-black/15 dark:border-white/20 p-3"
+    >
+      <label className={labelClass}>Carry another container</label>
+      <div className="flex items-center gap-2">
         <select
           value={selectedContainerId}
           onChange={(e) => setContainerId(e.target.value)}
-          className="block rounded-md border border-black/15 dark:border-white/20 bg-transparent px-2 py-1.5 text-sm"
+          className="block min-w-0 flex-1 rounded-md border border-black/15 dark:border-white/20 bg-transparent px-2 py-1.5 text-sm"
         >
           {availableItems.map((c) => (
             <option key={c.id} value={c.id}>
@@ -98,7 +102,7 @@ function AddContainerForm({
           ))}
         </select>
         <button type="submit" disabled={submitting} className={`${buttonClass} disabled:opacity-50`}>
-          + Carry a container
+          Add
         </button>
       </div>
       {error && <p className="text-sm text-red-600">{error}</p>}
@@ -300,32 +304,58 @@ function ContainerCard({
       }),
     });
 
+  const capacityMl =
+    contents.kind === "LIQUID" ? instance.container.servingSize ?? Math.max(contents.filledMl, 1) : 0;
+  const levelPct =
+    contents.kind === "LIQUID" ? Math.min(100, Math.max(0, (contents.remainingMl / capacityMl) * 100)) : 0;
+  const smallButton =
+    "text-xs rounded-md border border-black/15 dark:border-white/20 px-2.5 py-1 hover:bg-black/5 dark:hover:bg-white/10";
+
   return (
-    <div className="flex flex-col gap-2 rounded-lg border border-black/10 dark:border-white/10 p-3">
+    <div className="flex flex-col gap-3 rounded-lg border border-black/10 dark:border-white/10 p-3">
       <div className="flex items-start justify-between gap-2">
         <div>
           <p className="font-medium">{instance.container.name}</p>
-          <p className="text-xs text-black/50 dark:text-white/50">
-            {contents.kind === "LIQUID"
-              ? `${formatVolume(contents.remainingMl)}${
-                  instance.container.servingSize != null ? ` / ${formatVolume(instance.container.servingSize)}` : ""
-                } left · ${formatVolume(contents.drunkMl)} drunk`
-              : contents.perItem.length === 0
-              ? "Nothing packed yet"
-              : contents.perItem
-                  .map((i) => `${i.name} ${i.remaining}/${i.packed} left`)
-                  .join(" · ")}
-          </p>
+          <p className="text-xs text-black/50 dark:text-white/50">{isLiquid ? "Bottle / flask" : "Vest / belt / pack"}</p>
         </div>
         <button
-          onClick={() =>
-            request(`/api/container-instances/${instance.id}`, { method: "DELETE" })
-          }
-          className="text-xs text-red-600 hover:underline shrink-0"
+          onClick={() => request(`/api/container-instances/${instance.id}`, { method: "DELETE" })}
+          aria-label={`Stop carrying ${instance.container.name}`}
+          title="Remove from this activity"
+          className="rounded p-1 text-black/40 hover:text-red-600 hover:bg-red-500/10 dark:text-white/40"
         >
-          Remove
+          <Trash2 size={14} />
         </button>
       </div>
+
+      {contents.kind === "LIQUID" ? (
+        <div>
+          <div className="h-2 overflow-hidden rounded-full bg-black/10 dark:bg-white/10">
+            <div className="h-full rounded-full bg-sky-500" style={{ width: `${levelPct}%` }} />
+          </div>
+          <p className="mt-1 text-xs text-black/60 dark:text-white/60 tabular-nums">
+            {formatVolume(contents.remainingMl)} left of {formatVolume(capacityMl)} at the finish ·{" "}
+            {formatVolume(contents.drunkMl)} drunk
+          </p>
+        </div>
+      ) : contents.perItem.length === 0 ? (
+        <p className="text-xs text-black/50 dark:text-white/50">Nothing packed yet</p>
+      ) : (
+        <div className="flex flex-wrap gap-1.5">
+          {contents.perItem.map((i) => (
+            <span
+              key={i.itemId}
+              className={`rounded-full px-2 py-0.5 text-xs tabular-nums ${
+                i.remaining > 0
+                  ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                  : "bg-black/5 text-black/50 dark:bg-white/10 dark:text-white/50"
+              }`}
+            >
+              {i.name} {i.remaining}/{i.packed}
+            </span>
+          ))}
+        </div>
+      )}
 
       {warnings.map((w) => (
         <div
@@ -349,11 +379,11 @@ function ContainerCard({
       ))}
 
       <div className="flex flex-wrap gap-2">
-        <button onClick={() => setAdding(!adding)} className={buttonClass}>
-          {isLiquid ? "+ Fill" : "+ Pack"}
-        </button>
-        <button onClick={() => onConsumeFrom(instance.id)} className={buttonClass}>
+        <button onClick={() => onConsumeFrom(instance.id)} className={smallButton}>
           {isLiquid ? "Drink from it" : "Eat from it"}
+        </button>
+        <button onClick={() => setAdding(!adding)} className={smallButton}>
+          {isLiquid ? "+ Fill" : "+ Pack"}
         </button>
       </div>
 
@@ -364,47 +394,59 @@ function ContainerCard({
       {error && <p className="text-sm text-red-600">{error}</p>}
 
       {fills.length > 0 && (
-        <ul className="flex flex-col gap-1 text-sm">
-          {fills.map((fill) =>
-            editingFillId === fill.id ? (
-              <li key={fill.id}>
-                <FillForm
-                  instance={instance}
-                  items={fillItems}
-                  route={route}
-                  fill={fill}
-                  onDone={() => setEditingFillId(null)}
-                />
-              </li>
-            ) : (
-              <li key={fill.id} className="flex items-center justify-between text-black/70 dark:text-white/70">
-                <span>
-                  {isLiquid
-                    ? `Filled ${formatVolume(fill.volumeMl ?? 0)}${fill.item ? ` with ${fill.quantity}× ${fill.item.name}` : ""}`
-                    : `Packed ${fill.quantity}× ${fill.item?.name ?? "item"}`}
-                  {" · "}
-                  {formatOffset(fill.timeOffsetSec, fill.distanceOffsetM)}
-                </span>
-                <span className="flex items-center gap-2 shrink-0 ml-2">
-                  <button
-                    onClick={() => setEditingFillId(fill.id)}
-                    aria-label="Edit"
-                    title="Edit"
-                    className="text-black/50 dark:text-white/50 hover:text-foreground"
-                  >
-                    <Pencil size={14} />
-                  </button>
-                  <button
-                    onClick={() => request(`/api/container-events/${fill.id}`, { method: "DELETE" })}
-                    className="text-xs text-red-600 hover:underline"
-                  >
-                    Remove
-                  </button>
-                </span>
-              </li>
-            )
-          )}
-        </ul>
+        <details className="text-sm" open={editingFillId != null}>
+          <summary className="cursor-pointer select-none text-xs text-black/50 dark:text-white/50">
+            {isLiquid ? "Fills" : "Packed"} ({fills.length})
+          </summary>
+          <ul className="mt-1 flex flex-col">
+            {fills.map((fill) =>
+              editingFillId === fill.id ? (
+                <li key={fill.id} className="py-1">
+                  <FillForm
+                    instance={instance}
+                    items={fillItems}
+                    route={route}
+                    fill={fill}
+                    onDone={() => setEditingFillId(null)}
+                  />
+                </li>
+              ) : (
+                <li
+                  key={fill.id}
+                  className="group flex items-center justify-between gap-2 py-1 text-xs text-black/70 dark:text-white/70"
+                >
+                  <span>
+                    {isLiquid
+                      ? `${formatVolume(fill.volumeMl ?? 0)}${fill.item ? ` · ${fill.quantity}× ${fill.item.name}` : ""}`
+                      : `${fill.quantity}× ${fill.item?.name ?? "item"}`}
+                    <span className="text-black/40 dark:text-white/40">
+                      {" · "}
+                      {formatOffset(fill.timeOffsetSec, fill.distanceOffsetM)}
+                    </span>
+                  </span>
+                  <span className="flex shrink-0 items-center gap-1 opacity-40 group-hover:opacity-100 focus-within:opacity-100">
+                    <button
+                      onClick={() => setEditingFillId(fill.id)}
+                      aria-label="Edit"
+                      title="Edit"
+                      className="rounded p-1 hover:bg-black/5 dark:hover:bg-white/10"
+                    >
+                      <Pencil size={12} />
+                    </button>
+                    <button
+                      onClick={() => request(`/api/container-events/${fill.id}`, { method: "DELETE" })}
+                      aria-label="Remove"
+                      title="Remove"
+                      className="rounded p-1 text-red-600 hover:bg-red-500/10"
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  </span>
+                </li>
+              )
+            )}
+          </ul>
+        </details>
       )}
     </div>
   );
@@ -430,9 +472,7 @@ export default function CarryingStrip({
   onConsumeFrom: (instanceId: string) => void;
 }) {
   return (
-    <div className="flex flex-col gap-3">
-      {instances.length > 0 && (
-        <div className="grid gap-3 md:grid-cols-2">
+    <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
           {instances.map((instance) => (
             <ContainerCard
               key={instance.id}
@@ -444,8 +484,6 @@ export default function CarryingStrip({
               onConsumeFrom={onConsumeFrom}
             />
           ))}
-        </div>
-      )}
       <AddContainerForm
         workoutId={workoutId}
         containerItems={containerItems}
