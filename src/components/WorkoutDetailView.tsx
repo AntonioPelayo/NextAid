@@ -61,6 +61,7 @@ export default async function WorkoutDetailView({
           },
           orderBy: { createdAt: "asc" },
         },
+        notes: true,
         aidStations: {
           orderBy: { distanceOffsetM: "asc" },
         },
@@ -228,7 +229,7 @@ export default async function WorkoutDetailView({
       : null;
 
   const aidStations = workout.aidStations.map(({ id, name, distanceOffsetM }) => ({ id, name, distanceOffsetM }));
-  const eventCount = timelineEvents(workout.logEntries, workout.containerInstances, route).length;
+  const eventCount = timelineEvents(workout.logEntries, workout.containerInstances, workout.notes, route).length;
   const editing = isPlan || mode === "edit";
   const editHref = modeHref(`/workouts/${workout.id}`, "edit");
 
@@ -290,6 +291,7 @@ export default async function WorkoutDetailView({
               packableItems={packableItems}
               instances={workout.containerInstances}
               entries={workout.logEntries}
+              notes={workout.notes}
               warnings={warnings}
               aidStations={aidStations}
               // Elements passed from a server component into a client one
@@ -352,6 +354,7 @@ export default async function WorkoutDetailView({
                     items={items}
                     instances={workout.containerInstances}
                     entries={workout.logEntries}
+                    notes={workout.notes}
                     aidStations={aidStations}
                     shortEntryIds={new Set(warnings.map((w) => w.eventId))}
                     readOnly

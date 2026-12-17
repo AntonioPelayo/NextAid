@@ -39,6 +39,19 @@ model Workout {
   logEntries         LogEntry[]
   containerInstances ContainerInstance[]
   aidStations        AidStation[]
+  notes              WorkoutNote[]
+}
+
+/// Something worth remembering at a spot on the route that isn't food or drink,
+/// e.g. "stomach turned" or "changed socks".
+model WorkoutNote {
+  id              String   @id @default(cuid())
+  workout         Workout  @relation(fields: [workoutId], references: [id], onDelete: Cascade)
+  workoutId       String
+  text            String
+  timeOffsetSec   Int?
+  distanceOffsetM Float
+  createdAt       DateTime @default(now())
 }
 
 model AidStation {

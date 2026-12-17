@@ -28,11 +28,11 @@ import {
 } from "@/lib/nutritionView";
 
 // The one form for logging (or planning) what happened at a spot on the
-// route: "at mile X I ate Y / finished bottle Z / refilled it". The moment
+// route: "at mile X I ate Y / finished bottle Z / refilled it", or just a note. The moment
 // comes first; containers are bookkeeping, matched quietly from what was
 // being carried there and only shown as a note that can be changed.
 
-type Action = "ATE" | "DRANK" | "REFILLED";
+type Action = "ATE" | "DRANK" | "REFILLED" | "NOTED";
 
 const inputClass = "mt-1 w-full rounded-md border border-black/15 bg-transparent px-3 py-2 text-sm";
 const labelClass = "text-xs font-medium text-black/60";
@@ -228,7 +228,7 @@ export default function NutritionEntryForm({
     setQuery("");
     setError(null);
     setSaved(null);
-    if (next !== "ATE" && bottle == null && bottles.length === 1) setBottleId(bottles[0].id);
+    if ((next === "DRANK" || next === "REFILLED") && bottle == null && bottles.length === 1) setBottleId(bottles[0].id);
   }
 
   function pickItem(id: string) {
@@ -358,6 +358,24 @@ export default function NutritionEntryForm({
     });
   }
 
+  function saveNote(at: Moment) {
+    return save(async () => {
+      const res = await fetch("/api/workout-notes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          workoutId,
+          text: notes.trim(),
+          timeOffsetSec: at.timeSec ?? undefined,
+          distanceOffsetM: at.distanceM,
+        }),
+      });
+      if (!res.ok) throw new Error(await readApiError(res, "Failed to save the note"));
+      const { id } = (await res.json()) as { id: string };
+      return { text: `note${where}`, undoUrls: [`/api/workout-notes/${id}`] };
+    });
+  }
+
   async function undo(urls: string[]) {
     setError(null);
     for (const url of urls) {
@@ -376,7 +394,9 @@ export default function NutritionEntryForm({
   const momentOk = moment != null || (isEditing && entry.distanceOffsetM == null);
   const ready =
     momentOk &&
-    (action === "REFILLED"
+    (action === "NOTED"
+      ? notes.trim() !== ""
+      : action === "REFILLED"
       ? bottle != null && validFill
       : item
       ? validAmount
@@ -385,20 +405,23 @@ export default function NutritionEntryForm({
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!ready || submitting) return;
-    if (action === "REFILLED") saveRefill(bottle!);
+    if (action === "NOTED") saveNote(moment!);
+    else if (action === "REFILLED") saveRefill(bottle!);
     else if (item) saveConsumption({ item });
     else saveConsumption({ bottle: bottle!, ml: sipMl });
   }
 
   const verb = isPlan
-    ? { ATE: "Eat", DRANK: "Drink", REFILLED: "Refill" }
-    : { ATE: "Ate", DRANK: "Drank", REFILLED: "Refilled" };
+    ? { ATE: "Eat", DRANK: "Drink", REFILLED: "Refill", NOTED: "Note" }
+    : { ATE: "Ate", DRANK: "Drank", REFILLED: "Refilled", NOTED: "Note" };
   const submitLabel = submitting
     ? "Saving…"
     : isEditing
     ? "Save changes"
     : !moment
     ? "Pick a spot first"
+    : action === "NOTED"
+    ? "Save note"
     : action === "REFILLED"
     ? `Save · ${verb.REFILLED} ${bottle ? containerLabel(bottle.container) : "…"}`
     : item
@@ -407,7 +430,7 @@ export default function NutritionEntryForm({
     ? `Save · ${verb.DRANK} ${validSip ? formatVolume(sipMl) : "…"}${impliedRefills.length > 0 ? " + refill" : ""}`
     : "Save";
 
-  const actions: Action[] = isEditing ? ["ATE", "DRANK"] : ["ATE", "DRANK", "REFILLED"];
+  const actions: Action[] = isEditing ? ["ATE", "DRANK"] : ["ATE", "DRANK", "REFILLED", "NOTED"];
   const isFurtherOn = (shortDistanceM: number | null) =>
     moment != null && shortDistanceM != null && shortDistanceM > moment.distanceM + 1;
 
@@ -424,7 +447,7 @@ export default function NutritionEntryForm({
         </button>
       )}
 
-      <div className={`grid gap-2 ${isEditing ? "grid-cols-2" : "grid-cols-3"}`} role="group" aria-label="What happened">
+      <div className={`grid gap-2 ${isEditing ? "grid-cols-2" : "grid-cols-4"}`} role="group" aria-label="What happened">
         {actions.map((a) => (
           <button
             key={a}
@@ -435,6 +458,8 @@ export default function NutritionEntryForm({
               action === a
                 ? a === "ATE"
                   ? "border-amber-600 bg-amber-500/10 font-medium text-amber-800"
+                  : a === "NOTED"
+                  ? "border-stone-600 bg-stone-500/10 font-medium text-stone-800"
                   : "border-sky-700 bg-sky-500/10 font-medium text-sky-800"
                 : "border-black/15 hover:bg-black/5"
             }`}
@@ -444,7 +469,19 @@ export default function NutritionEntryForm({
         ))}
       </div>
 
-      {action !== "ATE" && (
+      {action === "NOTED" && (
+        <textarea
+          value={notes}
+          onChange={(e) => setNotes(e.target.value)}
+          rows={3}
+          maxLength={2000}
+          aria-label="Note"
+          placeholder={isPlan ? "Change socks, grab the headlamp…" : "Stomach turned, changed socks…"}
+          className="w-full rounded-md border border-black/15 bg-transparent px-3 py-2 text-sm"
+        />
+      )}
+
+      {(action === "DRANK" || action === "REFILLED") && (
         <div className="flex flex-col gap-2">
           {bottles.length === 0 && action === "REFILLED" && (
             <p className="text-sm text-black/60">
@@ -628,7 +665,7 @@ export default function NutritionEntryForm({
         </div>
       )}
 
-      {action !== "REFILLED" && (
+      {(action === "ATE" || action === "DRANK") && (
         <div className="flex flex-col gap-2">
           {action === "ATE" && carried.length > 0 && (
             <p className={labelClass}>{isPlan ? "You'll be carrying" : "You were carrying"}</p>
@@ -702,7 +739,7 @@ export default function NutritionEntryForm({
         </div>
       )}
 
-      {item && action !== "REFILLED" && (
+      {item && (action === "ATE" || action === "DRANK") && (
         <div className="flex flex-col gap-3">
           <div className="flex items-center justify-between gap-3 rounded-md bg-black/[0.03] px-3 py-2">
             <span className="text-sm">
@@ -812,7 +849,7 @@ export default function NutritionEntryForm({
         </div>
       )}
 
-      <details className="text-sm" open={isEditing || undefined}>
+      {action !== "NOTED" && <details className="text-sm" open={isEditing || undefined}>
         <summary className="cursor-pointer select-none text-xs text-black/60">
           {isPlan || action === "REFILLED" ? "Add a note" : "Add a rating or note"}
         </summary>
@@ -846,7 +883,7 @@ export default function NutritionEntryForm({
             className={inputClass}
           />
         </div>
-      </details>
+      </details>}
 
       {error && <p className="text-sm text-red-600">{error}</p>}
 

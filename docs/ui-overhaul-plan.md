@@ -81,7 +81,8 @@ Status: reviewed 2026-12-17. Nothing is built yet, and open questions below need
    **Done 2026-12-17:** Late/Early beyond 5 min of when the planned mile was passed (half a mile without timing), carbs
    vs. plan per row with a total, and closest-pair matching.
 6. **Carrying inventory summary:** start → finish by item.
-7. **Notes** (if wanted).
+7. **Notes.** **Done 2026-12-17:** a Note button in the log form (activities and plans), stored as `WorkoutNote` at a spot
+   on the route and shown in the timeline, grouped under aid stations. Not shown as map pins.
 
 **Lists (done 2026-12-17, slotted in after step 1):** Activities is a table with a route outline per run, gain, carbs/hr
 (water/hr for drink-only runs), linked plan, and All / With plan / Not logged filters. Plans are cards with an

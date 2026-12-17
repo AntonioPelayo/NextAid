@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
-import { Flag, Pencil, Trash2 } from "lucide-react";
+import { Flag, Pencil, StickyNote, Trash2 } from "lucide-react";
 import MomentPicker from "@/components/MomentPicker";
 import NutritionEntryForm from "@/components/NutritionEntryForm";
 import { useWorkoutHover } from "@/components/WorkoutHoverContext";
@@ -16,6 +16,7 @@ import {
   type AidStationLite,
   type EntryView,
   type InstanceView,
+  type NoteView,
   type NutritionItemLite,
   type RouteContext,
 } from "@/lib/nutritionView";
@@ -31,6 +32,7 @@ type Shared = {
   items: NutritionItemLite[];
   instances: InstanceView[];
   entries: EntryView[];
+  notes: NoteView[];
   aidStations: AidStationLite[];
   shortEntryIds: Set<string>;
   readOnly: boolean;
@@ -441,12 +443,117 @@ function RefillRow({
   );
 }
 
+function NoteRow({
+  event,
+  nested,
+  shared,
+}: {
+  event: Extract<TimelineEvent, { type: "note" }>;
+  nested: boolean;
+  shared: Shared;
+}) {
+  const { route, aidStations, readOnly } = shared;
+  const { note } = event;
+  const router = useRouter();
+  const [isEditing, setIsEditing] = useState(false);
+  const [moment, setMoment] = useState(() => ({ ...momentAt(route, event.distanceM), timeSec: event.timeSec }));
+  const [text, setText] = useState(note.text);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function send(method: "PATCH" | "DELETE", body?: object) {
+    setSubmitting(true);
+    setError(null);
+    const res = await fetch(`/api/workout-notes/${note.id}`, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: body && JSON.stringify(body),
+    });
+    setSubmitting(false);
+    if (!res.ok) {
+      setError(await readApiError(res, method === "DELETE" ? "Failed to remove" : "Failed to save"));
+      return;
+    }
+    setIsEditing(false);
+    router.refresh();
+  }
+
+  if (isEditing) {
+    return (
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          send("PATCH", { text, timeOffsetSec: moment.timeSec, distanceOffsetM: moment.distanceM });
+        }}
+        className="flex flex-col gap-3 p-3"
+      >
+        <MomentPicker route={route} aidStations={aidStations} moment={moment} onChange={setMoment} />
+        <textarea
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          rows={3}
+          maxLength={2000}
+          aria-label="Note"
+          className="w-full rounded-md border border-black/15 bg-transparent px-3 py-2 text-sm"
+        />
+        {error && <p className="text-sm text-red-600">{error}</p>}
+        <div className="flex gap-2">
+          <button
+            type="submit"
+            disabled={submitting || !text.trim()}
+            className="rounded-md bg-forest-700 px-4 py-2 text-sm font-medium text-white hover:bg-forest-800 disabled:opacity-50"
+          >
+            {submitting ? "Saving…" : "Save changes"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsEditing(false)}
+            className="rounded-md border border-black/15 px-4 py-2 text-sm font-medium hover:bg-black/5"
+          >
+            Cancel
+          </button>
+        </div>
+      </form>
+    );
+  }
+
+  return (
+    <Row
+      distanceM={event.distanceM}
+      timeSec={event.timeSec}
+      route={route}
+      nested={nested}
+      icon={
+        <RoundIcon color="#57534e">
+          <StickyNote size={15} />
+        </RoundIcon>
+      }
+      actions={
+        !readOnly && (
+          <EditDelete
+            onEdit={() => {
+              setMoment({ ...momentAt(route, event.distanceM), timeSec: event.timeSec });
+              setText(note.text);
+              setError(null);
+              setIsEditing(true);
+            }}
+            onDelete={() => send("DELETE")}
+          />
+        )
+      }
+    >
+      <p className="whitespace-pre-wrap break-words">{note.text}</p>
+      {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
+    </Row>
+  );
+}
+
 function stationSummary(station: TimelineStation, sips: Shared["sips"]): string {
   let refillMl = 0;
   let carbsG = 0;
   for (const event of station.events) {
     if (event.type === "refill") refillMl += refillVolume(event.fills);
-    else carbsG += entryNutrients(event.entry, sips).carbsG;
+    else if (event.type === "entry") carbsG += entryNutrients(event.entry, sips).carbsG;
   }
   return [
     station.stopSec != null && `${Math.round(station.stopSec / 60)} min stop`,
@@ -469,8 +576,8 @@ export default function NutritionTimeline({
   /** Shown when nothing is logged or planned yet. */
   emptyState: ReactNode;
 }) {
-  const { kind, route, instances, entries } = rest;
-  const events = timelineEvents(entries, instances, route);
+  const { kind, route, instances, entries, notes } = rest;
+  const events = timelineEvents(entries, instances, notes, route);
   // A plan's aid stations are worth seeing before anything is planned at them.
   if (events.length === 0 && (kind === "ACTIVITY" || aidStations.length === 0)) return <>{emptyState}</>;
 
@@ -480,8 +587,10 @@ export default function NutritionTimeline({
   const renderEvent = (event: TimelineEvent, nested = false) =>
     event.type === "entry" ? (
       <EntryRow event={event} nested={nested} shared={shared} />
-    ) : (
+    ) : event.type === "refill" ? (
       <RefillRow event={event} nested={nested} shared={shared} />
+    ) : (
+      <NoteRow event={event} nested={nested} shared={shared} />
     );
 
   const end = (label: string, distanceM: number, timeSec: number | null) => (

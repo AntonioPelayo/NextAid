@@ -10,6 +10,7 @@ import type {
   AidStationLite,
   EntryView,
   InstanceView,
+  NoteView,
   NutritionItemLite,
   PlanWarning,
   RouteContext,
@@ -30,6 +31,7 @@ export default function NutritionSection({
   packableItems,
   instances,
   entries,
+  notes,
   warnings,
   aidStations,
   routeViews,
@@ -44,6 +46,7 @@ export default function NutritionSection({
   packableItems: NutritionItemLite[];
   instances: InstanceView[];
   entries: EntryView[];
+  notes: NoteView[];
   warnings: PlanWarning[];
   aidStations: AidStationLite[];
   /** Map and elevation profile, in the left column beside the form. */
@@ -52,7 +55,7 @@ export default function NutritionSection({
   fueling: ReactNode;
 }) {
   const isPlan = kind === "PLAN";
-  const eventCount = timelineEvents(entries, instances, route).length;
+  const eventCount = timelineEvents(entries, instances, notes, route).length;
   // Bumped to remount the form with a new preset source (container Eat/Drink).
   const [formKey, setFormKey] = useState(0);
   const [presetSource, setPresetSource] = useState<string | null>(null);
@@ -100,6 +103,7 @@ export default function NutritionSection({
           items={items}
           instances={instances}
           entries={entries}
+          notes={notes}
           aidStations={aidStations}
           shortEntryIds={new Set(warnings.map((w) => w.eventId))}
           emptyState={

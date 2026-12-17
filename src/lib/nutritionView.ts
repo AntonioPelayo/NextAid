@@ -54,6 +54,15 @@ export type EntryView = {
   sourceInstance: { container: { name: string; brand: string | null } } | null;
 };
 
+/** A note at a spot on the route, not tied to anything eaten or drunk. */
+export type NoteView = {
+  id: string;
+  text: string;
+  timeOffsetSec: number | null;
+  distanceOffsetM: number;
+  createdAt: string | Date;
+};
+
 /** A plan running short: something planned from a container that won't be in it by then. */
 export type PlanWarning = Shortfall & { instanceId: string; containerName: string };
 

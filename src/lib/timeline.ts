@@ -6,12 +6,13 @@ import {
   type AidStationLite,
   type EntryView,
   type InstanceView,
+  type NoteView,
   type RouteContext,
 } from "@/lib/nutritionView";
 import { longestStop } from "@/lib/routeGeo";
 
 // Turns what was logged into the rows of the timeline: drinks and food,
-// mid-route refills, and the aid stations they happened at.
+// mid-route refills, notes, and the aid stations they happened at.
 
 export type FillView = InstanceView["events"][number];
 
@@ -26,6 +27,7 @@ export type TimelineEvent = Positioned &
   (
     | { type: "entry"; id: string; entry: EntryView; finishedBottle: boolean }
     | { type: "refill"; id: string; instance: InstanceView; fills: FillView[] }
+    | { type: "note"; id: string; note: NoteView }
   );
 
 export type TimelineStation = {
@@ -95,6 +97,7 @@ function positionOf(
 export function timelineEvents(
   entries: EntryView[],
   instances: InstanceView[],
+  notes: NoteView[],
   route: RouteContext
 ): TimelineEvent[] {
   const finished = new Set(
@@ -117,6 +120,7 @@ export function timelineEvents(
         ...positionOf(fills[0], route),
       }))
     ),
+    ...notes.map((note) => ({ type: "note" as const, id: note.id, note, ...positionOf(note, route) })),
   ];
   return events.sort((a, b) =>
     a.distanceM === b.distanceM ? a.createdAt - b.createdAt : a.distanceM - b.distanceM
