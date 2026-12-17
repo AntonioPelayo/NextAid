@@ -50,6 +50,11 @@ Status: reviewed 2026-12-17. Nothing is built yet, and open questions below need
 ## Suggested build order (each step shippable)
 
 1. **Shell:** nav, header with elevation gain, two-column layout, theme. Existing components move into place.
+   **Done 2026-12-17.** Review / Log & edit toggle in `?mode=edit` (Review is the default and read-only). Elevation
+   gain: 100 m distance-window average + 3 m hysteresis (`lib/elevation.ts`). Plans keep the editable layout with no
+   toggle, and their fueling cards lead with totals (no duration). The nav is a plain "NextAid" wordmark: the
+   mockup's mountain mark resembles the AllTrails logo, so it isn't used. Not built: account menu, "Save this run as
+   a plan", "copy events from a linked plan".
 2. **Event timeline v2:** clock times, Start/Finish, drink contents, aid station grouping, selection synced with
    the map and elevation profile.
 3. **Fueling review:** planned vs actual per-hour cards and the % of plan bar chart.
