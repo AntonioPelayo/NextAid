@@ -10,14 +10,15 @@ Context noted 2026-12-17.
 
 ## Login and ownership
 
-**Built 2026-12-17** with Better Auth (`src/lib/auth.ts`): email and password with a confirmed address, password reset,
-and Google once its credentials are set. Settings are listed in `.env.example`.
+**Built 2026-12-17** with Better Auth (`src/lib/auth.ts`): Google sign-in (tried with real credentials), and
+email and password with a confirmed address and password reset. Email stays hidden, and off on the server, until Resend
+is set up. Settings are listed in `.env.example`.
 - **Every API route goes through `withUser`** (`src/lib/session.ts`) and looks records up by owner. Ids that arrive in a
   request body go through `assertOwned` (`src/lib/ownership.ts`). Pages call `requireUser`. New routes must do the same.
   Someone else's record answers 404, like one that doesn't exist.
 - **Who can sign up:** `INVITED_EMAILS` (a list, or `*` for everyone). Empty means nobody in production.
 - **Data from before accounts** has no owner and is hidden until `node scripts/claim-data.mjs <email>` assigns it.
-- **Not done:** trying Google with real credentials, changing email or password while signed in, deleting an account,
+- **Not done:** changing email or password while signed in, deleting an account,
   starter items (a new account has none, not even plain water).
 
 ## Catalog

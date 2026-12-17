@@ -28,6 +28,7 @@ export default function AuthForm({
   mode,
   next,
   googleEnabled = false,
+  emailEnabled = true,
   inviteOnly = false,
   urlError,
   token,
@@ -36,6 +37,7 @@ export default function AuthForm({
   /** Path to open once signed in. */
   next: string;
   googleEnabled?: boolean;
+  emailEnabled?: boolean;
   inviteOnly?: boolean;
   urlError?: string;
   /** From the emailed link, when choosing a new password. */
@@ -143,10 +145,18 @@ export default function AuthForm({
               >
                 Continue with Google
               </button>
-              <p className="mt-4 text-center text-xs text-black/50">or use your email</p>
+              {emailEnabled && <p className="mt-4 text-center text-xs text-black/50">or use your email</p>}
             </>
           )}
-          <form onSubmit={handleSubmit} className="mt-4 flex flex-col gap-4">
+          {!emailEnabled && !googleEnabled && (
+            <p className="mt-4 text-sm text-black/70">Signing in isn&apos;t set up on this server yet. See .env.example.</p>
+          )}
+          {!emailEnabled && error && (
+            <p role="alert" className="mt-4 text-sm text-red-600">
+              {error}
+            </p>
+          )}
+          {emailEnabled && <form onSubmit={handleSubmit} className="mt-4 flex flex-col gap-4">
             {mode === "sign-up" && (
               <label className="text-sm font-medium">
                 Name
@@ -205,7 +215,7 @@ export default function AuthForm({
             >
               {submitting ? "One moment…" : TEXT[mode].submit}
             </button>
-          </form>
+          </form>}
         </>
       )}
 
@@ -215,9 +225,11 @@ export default function AuthForm({
             <Link href={link("/sign-up")} className="underline">
               Create an account
             </Link>
-            <Link href="/forgot-password" className="underline">
-              Forgot password?
-            </Link>
+            {emailEnabled && (
+              <Link href="/forgot-password" className="underline">
+                Forgot password?
+              </Link>
+            )}
           </>
         ) : (
           <Link href={link("/sign-in")} className="underline">

@@ -1,12 +1,13 @@
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { nextCookies } from "better-auth/next-js";
-import { sendEmail } from "@/lib/email";
+import { canSendEmail, sendEmail } from "@/lib/email";
 import { MIN_PASSWORD_LENGTH } from "@/lib/authRules";
 import { canSignUp } from "@/lib/invites";
 import { prisma } from "@/lib/prisma";
 
-// Accounts: email and password, plus Google once its credentials are set.
+// Accounts: Google once its credentials are set, and email and password once
+// emails can be sent (see .env.example).
 // BETTER_AUTH_URL and BETTER_AUTH_SECRET are required in production.
 
 const google =
@@ -15,12 +16,13 @@ const google =
     : null;
 
 export const googleEnabled = google != null;
+export const emailEnabled = canSendEmail();
 
 export const auth = betterAuth({
   database: prismaAdapter(prisma, { provider: "sqlite" }),
   session: { expiresIn: 60 * 60 * 24 * 60 },
   emailAndPassword: {
-    enabled: true,
+    enabled: emailEnabled,
     minPasswordLength: MIN_PASSWORD_LENGTH,
     requireEmailVerification: true,
     revokeSessionsOnPasswordReset: true,

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import AuthForm from "@/components/AuthForm";
-import { googleEnabled } from "@/lib/auth";
+import { emailEnabled, googleEnabled } from "@/lib/auth";
 import { safeNext } from "@/lib/authRules";
 import { getUser } from "@/lib/session";
 
@@ -19,6 +19,7 @@ export default async function SignInPage({
       mode="sign-in"
       next={safeNext(next)}
       googleEnabled={googleEnabled}
+      emailEnabled={emailEnabled}
       urlError={typeof error === "string" ? error : undefined}
     />
   );
