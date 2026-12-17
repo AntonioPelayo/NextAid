@@ -1,44 +1,73 @@
 import type { FuelingTotals } from "@/lib/fuelingMath";
+import { cardClass } from "@/components/ui/Card";
 
-const METRICS: {
+type Metric = {
   key: keyof FuelingTotals;
   label: string;
   unit: string;
+  /** Accent for the headline number, matching the timeline's food/drink colours. */
+  color?: string;
   format: (v: number) => string;
-}[] = [
-  { key: "calories", label: "Calories", unit: "cal", format: (v) => Math.round(v).toString() },
-  { key: "carbsG", label: "Carbs", unit: "g", format: (v) => v.toFixed(1) },
-  { key: "waterMl", label: "Water", unit: "ml", format: (v) => Math.round(v).toString() },
-  { key: "sodiumMg", label: "Sodium", unit: "mg", format: (v) => Math.round(v).toString() },
-  { key: "caffeineMg", label: "Caffeine", unit: "mg", format: (v) => Math.round(v).toString() },
+  formatTotal?: (v: number) => string;
+};
+
+const round = (v: number) => Math.round(v).toLocaleString("en-US");
+/** Per-mile amounts are small; keep a decimal below 10. */
+const perMileFormat = (v: number) => (v > 0 && v < 0.1 ? "<0.1" : v > 0 && v < 10 ? v.toFixed(1) : round(v));
+
+const METRICS: Metric[] = [
+  { key: "carbsG", label: "Carbs", unit: "g", color: "#b4560f", format: round },
+  {
+    key: "waterMl",
+    label: "Water",
+    unit: "ml",
+    color: "#1f4f8f",
+    format: round,
+    formatTotal: (v) => (v >= 1000 ? `${(v / 1000).toFixed(2)} L` : `${round(v)} ml`),
+  },
+  { key: "sodiumMg", label: "Sodium", unit: "mg", format: round },
+  { key: "calories", label: "Energy", unit: "kcal", format: round },
+  { key: "caffeineMg", label: "Caffeine", unit: "mg", format: round },
 ];
 
+// Per-hour rates are the headline (that's what fueling targets are written
+// in); totals and per-mile sit underneath. Without a duration (plans have no
+// GPS timestamps) per-hour is meaningless, so totals lead instead. Planned
+// rates join these once the fueling review step lands.
 export default function FuelingSummary({
   totals,
   perHour,
   perMile,
+  hasDuration = true,
 }: {
   totals: FuelingTotals;
   perHour: FuelingTotals;
   perMile: FuelingTotals;
+  hasDuration?: boolean;
 }) {
+  // Caffeine is often zero; only give it a card when there's some.
+  const metrics = METRICS.filter((m) => m.key !== "caffeineMg" || totals.caffeineMg > 0);
+
   return (
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-      {METRICS.map((metric) => (
-        <div
-          key={metric.key}
-          className="rounded-lg border border-black/10 dark:border-white/10 p-3"
-        >
-          <p className="text-xs font-medium text-black/60 dark:text-white/60">{metric.label}</p>
-          <p className="mt-1 text-2xl font-semibold tabular-nums">
-            {metric.format(totals[metric.key])}
-            <span className="ml-1 text-xs font-normal text-black/40 dark:text-white/40">
-              {metric.unit}
-            </span>
+    <div className={`grid grid-cols-2 gap-3 ${metrics.length === 5 ? "lg:grid-cols-5" : "lg:grid-cols-4"}`}>
+      {metrics.map((metric) => (
+        <div key={metric.key} className={`${cardClass} px-4 py-3`}>
+          <p className="text-sm text-black/60">
+            {metric.label}
+            {hasDuration ? " / hr" : " total"}
           </p>
-          <p className="mt-1 text-xs text-black/50 dark:text-white/50 tabular-nums">
-            {metric.format(perHour[metric.key])} {metric.unit}/hr ·{" "}
-            {metric.format(perMile[metric.key])} {metric.unit}/mi
+          <p className="mt-0.5 text-3xl font-semibold tabular-nums tracking-tight" style={{ color: metric.color }}>
+            {metric.format(hasDuration ? perHour[metric.key] : totals[metric.key])}
+            <span className="ml-1 text-xl font-semibold">{metric.unit}</span>
+          </p>
+          <p className="mt-0.5 text-xs text-black/55 tabular-nums">
+            {hasDuration &&
+              `${
+                metric.formatTotal
+                  ? metric.formatTotal(totals[metric.key])
+                  : `${metric.format(totals[metric.key])} ${metric.unit}`
+              } total · `}
+            {perMileFormat(perMile[metric.key])} {metric.unit}/mi
           </p>
         </div>
       ))}

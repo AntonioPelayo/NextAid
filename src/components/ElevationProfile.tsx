@@ -91,7 +91,7 @@ export default function ElevationProfile({ series, markers = [], paceCurve = nul
 
   if (series.length === 0) {
     return (
-      <div className="flex items-center justify-center h-40 rounded-lg border border-black/10 dark:border-white/10 text-sm text-black/50">
+      <div className="flex items-center justify-center h-40 rounded-xl border border-black/10 bg-white text-sm text-black/50">
         No elevation data
       </div>
     );
@@ -119,7 +119,8 @@ export default function ElevationProfile({ series, markers = [], paceCurve = nul
     hoverDistanceM != null && paceCurve ? timeAtDistance(paceCurve, hoverDistanceM) : null;
 
   return (
-    <div className="rounded-lg border border-black/10 dark:border-white/10 p-3">
+    <div className="rounded-xl border border-black/10 bg-white p-4">
+      <p className="mb-1 text-xs text-black/50">Elevation · hover to scrub, click to pin</p>
       <div className="relative">
         <svg
           viewBox={`0 0 ${WIDTH} ${HEIGHT}`}

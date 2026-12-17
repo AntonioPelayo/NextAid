@@ -4,6 +4,7 @@ import { useRef, useState, type ReactNode } from "react";
 import CarryingStrip from "@/components/CarryingStrip";
 import NutritionEntryForm from "@/components/NutritionEntryForm";
 import NutritionTimeline from "@/components/NutritionTimeline";
+import Card from "@/components/ui/Card";
 import type {
   EntryView,
   InstanceView,
@@ -12,11 +13,11 @@ import type {
   RouteContext,
 } from "@/lib/nutritionView";
 
-// One place for nutrition on a workout or plan. The timeline of what's
-// consumed is the source of truth, so it sits right under the fueling stats
-// and chart it drives, next to the form that adds to it. What's carried
-// (containers) comes after; containers are optional, and entries without a
-// source are just "no container".
+// The "Log & edit" layout of an activity (and the only layout of a plan).
+// It's a client component because the containers' Eat/Drink buttons reopen
+// the log form with that container as the source, so the form, the timeline
+// and the carrying cards share state. The map/elevation and fueling cards are
+// rendered on the server and passed in.
 export default function NutritionSection({
   workoutId,
   kind,
@@ -28,8 +29,8 @@ export default function NutritionSection({
   instances,
   entries,
   warnings,
+  routeViews,
   fueling,
-  planDiff,
 }: {
   workoutId: string;
   kind: "ACTIVITY" | "PLAN";
@@ -41,10 +42,10 @@ export default function NutritionSection({
   instances: InstanceView[];
   entries: EntryView[];
   warnings: PlanWarning[];
-  /** Fueling summary + chart, rendered at the top of the section. */
+  /** Map and elevation profile, in the left column beside the form. */
+  routeViews: ReactNode;
+  /** Per-hour fueling cards, full width under the map. */
   fueling: ReactNode;
-  /** Planned-vs-actual comparison, if this activity is linked to a plan. */
-  planDiff?: ReactNode;
 }) {
   const isPlan = kind === "PLAN";
   // Bumped to remount the form with a new preset source (container Eat/Drink).
@@ -60,30 +61,11 @@ export default function NutritionSection({
 
   return (
     <>
-      <div className="flex flex-col gap-4">
-        <h2 className="text-lg font-medium">Fueling</h2>
-        {fueling}
+      <div className="grid gap-6 lg:grid-cols-3">
+        <div className="flex min-w-0 flex-col gap-4 lg:col-span-2">{routeViews}</div>
 
-        <div className="grid gap-8 md:grid-cols-2">
-          <div>
-            <h3 className="text-sm font-medium mb-2 text-black/70 dark:text-white/70">
-              {isPlan ? "Planned, in route order" : "Timeline"}
-            </h3>
-            <NutritionTimeline
-              workoutId={workoutId}
-              kind={kind}
-              route={route}
-              items={items}
-              instances={instances}
-              entries={entries}
-              shortEntryIds={new Set(warnings.map((w) => w.eventId))}
-            />
-          </div>
-
-          <div ref={formRef} className="self-start rounded-lg border border-black/10 dark:border-white/10 p-4">
-            <h3 className="text-sm font-medium mb-3 text-black/70 dark:text-white/70">
-              {isPlan ? "Plan to eat or drink" : "Log what you ate or drank"}
-            </h3>
+        <div ref={formRef} className="self-start">
+          <Card title={isPlan ? "Plan to eat or drink" : "Log what you ate or drank"}>
             <NutritionEntryForm
               key={formKey}
               workoutId={workoutId}
@@ -93,24 +75,46 @@ export default function NutritionSection({
               instances={instances}
               presetSourceInstanceId={presetSource}
             />
-          </div>
+          </Card>
         </div>
       </div>
 
-      {planDiff}
+      {fueling}
 
-      <div>
-        <h2 className="text-lg font-medium mb-3">{isPlan ? "Carrying (planned)" : "Carrying"}</h2>
-        <CarryingStrip
-          workoutId={workoutId}
-          route={route}
-          containerItems={containerItems}
-          hydrationItems={hydrationItems}
-          packableItems={packableItems}
-          instances={instances}
-          warnings={warnings}
-          onConsumeFrom={consumeFrom}
-        />
+      <div className="grid gap-6 lg:grid-cols-3">
+        <Card
+          className="min-w-0 self-start lg:col-span-2"
+          title={isPlan ? "Planned, in route order" : "Timeline"}
+          meta={entries.length > 0 ? `· ${entries.length} ${entries.length === 1 ? "event" : "events"}` : undefined}
+          bodyClassName=""
+        >
+          <NutritionTimeline
+            workoutId={workoutId}
+            kind={kind}
+            route={route}
+            items={items}
+            instances={instances}
+            entries={entries}
+            shortEntryIds={new Set(warnings.map((w) => w.eventId))}
+            emptyState={
+              <p className="p-4 text-sm text-black/50">{isPlan ? "Nothing planned yet." : "Nothing logged yet."}</p>
+            }
+          />
+        </Card>
+
+        <Card className="self-start" title={isPlan ? "Carrying (planned)" : "Carrying"}>
+          <CarryingStrip
+            workoutId={workoutId}
+            route={route}
+            containerItems={containerItems}
+            hydrationItems={hydrationItems}
+            packableItems={packableItems}
+            instances={instances}
+            warnings={warnings}
+            onConsumeFrom={consumeFrom}
+            layout="stack"
+          />
+        </Card>
       </div>
     </>
   );

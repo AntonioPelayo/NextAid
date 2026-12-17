@@ -194,7 +194,7 @@ export default function FuelingTimeline({
 
   if (availableMetrics.length === 0) {
     return (
-      <div className="flex items-center justify-center h-32 rounded-lg border border-black/10 dark:border-white/10 text-sm text-black/50 dark:text-white/50">
+      <div className="flex items-center justify-center h-32 rounded-xl border border-black/10 bg-white text-sm text-black/50">
         No fueling logged yet
       </div>
     );
@@ -254,7 +254,7 @@ export default function FuelingTimeline({
   const hoverDesc = hoverPos != null ? describeX(hoverPos) : null;
 
   return (
-    <div className="rounded-lg border border-black/10 dark:border-white/10 p-3">
+    <div className="rounded-xl border border-black/10 bg-white p-4">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-1.5">
           {availableMetrics.map((m) => (

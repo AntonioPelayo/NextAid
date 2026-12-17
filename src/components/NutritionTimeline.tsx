@@ -35,6 +35,7 @@ function TimelineRow({
   instances,
   entry,
   isShort,
+  readOnly,
 }: {
   workoutId: string;
   kind: "ACTIVITY" | "PLAN";
@@ -43,6 +44,7 @@ function TimelineRow({
   instances: InstanceView[];
   entry: EntryView;
   isShort: boolean;
+  readOnly: boolean;
 }) {
   const router = useRouter();
   const [isEditing, setIsEditing] = useState(false);
@@ -122,7 +124,11 @@ function TimelineRow({
           )}
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-black/60 dark:text-white/60">
-          {entry.item && (solidInstances.length > 0 || entry.sourceInstanceId) ? (
+          {readOnly ? (
+            entry.item && entry.sourceInstance ? (
+              <span className={chip}>from {containerLabel(entry.sourceInstance.container)}</span>
+            ) : null
+          ) : entry.item && (solidInstances.length > 0 || entry.sourceInstanceId) ? (
             <select
               value={entry.sourceInstanceId ?? ""}
               onChange={(e) => changeSource(e.target.value)}
@@ -144,6 +150,7 @@ function TimelineRow({
         {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
       </div>
 
+      {!readOnly && (
       <div className="flex shrink-0 items-center gap-1 opacity-40 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
         <button
           onClick={() => setIsEditing(true)}
@@ -162,6 +169,7 @@ function TimelineRow({
           <Trash2 size={14} />
         </button>
       </div>
+      )}
     </li>
   );
 }
@@ -174,6 +182,8 @@ export default function NutritionTimeline({
   instances,
   entries,
   shortEntryIds,
+  readOnly = false,
+  emptyState,
 }: {
   workoutId: string;
   kind: "ACTIVITY" | "PLAN";
@@ -182,8 +192,13 @@ export default function NutritionTimeline({
   instances: InstanceView[];
   entries: EntryView[];
   shortEntryIds: Set<string>;
+  /** Review mode: no editing, deleting or re-sourcing. */
+  readOnly?: boolean;
+  /** Replaces the default "Nothing logged yet." */
+  emptyState?: React.ReactNode;
 }) {
   if (entries.length === 0) {
+    if (emptyState) return <>{emptyState}</>;
     return (
       <p className="text-sm text-black/50 dark:text-white/50">
         {kind === "PLAN" ? "Nothing planned yet." : "Nothing logged yet."}
@@ -194,7 +209,7 @@ export default function NutritionTimeline({
   const sorted = [...entries].sort((a, b) => routeDistance(a, route) - routeDistance(b, route));
 
   return (
-    <ul className="divide-y divide-black/5 dark:divide-white/10 rounded-lg border border-black/10 dark:border-white/10">
+    <ul className="divide-y divide-black/5">
       {sorted.map((entry) => (
         <TimelineRow
           key={entry.id}
@@ -205,6 +220,7 @@ export default function NutritionTimeline({
           instances={instances}
           entry={entry}
           isShort={shortEntryIds.has(entry.id)}
+          readOnly={readOnly}
         />
       ))}
     </ul>

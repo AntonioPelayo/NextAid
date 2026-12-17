@@ -40,7 +40,7 @@ export default function WorkoutNameEditor({
           autoFocus
           value={value}
           onChange={(e) => setValue(e.target.value)}
-          className="text-2xl font-semibold bg-transparent border-b border-black/20 dark:border-white/30 focus:outline-none"
+          className="text-3xl font-semibold tracking-tight bg-transparent border-b border-black/20 dark:border-white/30 focus:outline-none"
         />
         <button
           type="submit"
@@ -65,7 +65,7 @@ export default function WorkoutNameEditor({
 
   return (
     <div className="flex items-center gap-2">
-      <h1 className="text-2xl font-semibold">{name}</h1>
+      <h1 className="text-3xl font-semibold tracking-tight">{name}</h1>
       <button
         onClick={() => setIsEditing(true)}
         aria-label="Edit name"

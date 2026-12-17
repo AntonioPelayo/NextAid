@@ -27,6 +27,8 @@ type Props = {
   markers?: NutritionMarker[];
   /** Cumulative distance in meters at each point, parallel to `points`. Enables syncing the hover marker with the elevation/fueling charts. */
   distances?: number[];
+  /** Tailwind height class for the map box. */
+  heightClass?: string;
 };
 
 /** Finds the route point index nearest a given lat/lng, for translating map hover into a distance offset. */
@@ -85,7 +87,7 @@ function FitBounds({ bounds }: { bounds: LatLngBoundsExpression }) {
   return null;
 }
 
-export default function RouteMap({ points, markers = [], distances }: Props) {
+export default function RouteMap({ points, markers = [], distances, heightClass = "h-80" }: Props) {
   const { displayDistanceM, setHoveredDistanceM, togglePinnedDistanceM } = useWorkoutHover();
 
   const iconCache = useMemo(() => {
@@ -125,7 +127,7 @@ export default function RouteMap({ points, markers = [], distances }: Props) {
 
   if (points.length === 0) {
     return (
-      <div className="flex items-center justify-center h-80 rounded-lg border border-black/10 dark:border-white/10 text-sm text-black/50">
+      <div className={`flex items-center justify-center ${heightClass} rounded-xl border border-black/10 bg-white text-sm text-black/50`}>
         No route data
       </div>
     );
@@ -135,7 +137,7 @@ export default function RouteMap({ points, markers = [], distances }: Props) {
   const end = positions[positions.length - 1];
 
   return (
-    <div className="h-80 rounded-lg overflow-hidden border border-black/10 dark:border-white/10">
+    <div className={`${heightClass} rounded-xl overflow-hidden border border-black/10 bg-white`}>
       <MapContainer
         center={start}
         zoom={13}

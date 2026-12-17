@@ -264,13 +264,15 @@ function ContainerCard({
   route,
   warnings,
   onConsumeFrom,
+  readOnly,
 }: {
   instance: InstanceView;
   hydrationItems: NutritionItemLite[];
   packableItems: NutritionItemLite[];
   route: RouteContext;
   warnings: PlanWarning[];
-  onConsumeFrom: (instanceId: string) => void;
+  onConsumeFrom?: (instanceId: string) => void;
+  readOnly: boolean;
 }) {
   const router = useRouter();
   const [adding, setAdding] = useState(false);
@@ -318,6 +320,7 @@ function ContainerCard({
           <p className="font-medium">{containerLabel(instance.container)}</p>
           <p className="text-xs text-black/50 dark:text-white/50">{isLiquid ? "Bottle / flask" : "Vest / belt / pack"}</p>
         </div>
+        {!readOnly && (
         <button
           onClick={() => request(`/api/container-instances/${instance.id}`, { method: "DELETE" })}
           aria-label={`Stop carrying ${containerLabel(instance.container)}`}
@@ -326,6 +329,7 @@ function ContainerCard({
         >
           <Trash2 size={14} />
         </button>
+        )}
       </div>
 
       {contents.kind === "LIQUID" ? (
@@ -368,7 +372,7 @@ function ContainerCard({
               ? `${formatVolume(w.requested)} planned, ${formatVolume(w.available)} left`
               : `${w.requested} ${w.name} planned, ${w.available} left`}
           </span>
-          {w.unit === "servings" && w.itemId ? (
+          {readOnly ? null : w.unit === "servings" && w.itemId ? (
             <button onClick={() => packMissingAtStart(w)} className="underline">
               Pack {w.requested - w.available} more at the start
             </button>
@@ -378,14 +382,18 @@ function ContainerCard({
         </div>
       ))}
 
+      {!readOnly && (
       <div className="flex flex-wrap gap-2">
+        {onConsumeFrom && (
         <button onClick={() => onConsumeFrom(instance.id)} className={smallButton}>
           {isLiquid ? "Drink from it" : "Eat from it"}
         </button>
+        )}
         <button onClick={() => setAdding(!adding)} className={smallButton}>
           {isLiquid ? "+ Fill" : "+ Pack"}
         </button>
       </div>
+      )}
 
       {adding && (
         <FillForm instance={instance} items={fillItems} route={route} onDone={() => setAdding(false)} />
@@ -424,6 +432,7 @@ function ContainerCard({
                       {formatOffset(fill.timeOffsetSec, fill.distanceOffsetM)}
                     </span>
                   </span>
+                  {!readOnly && (
                   <span className="flex shrink-0 items-center gap-1 opacity-40 group-hover:opacity-100 focus-within:opacity-100">
                     <button
                       onClick={() => setEditingFillId(fill.id)}
@@ -442,6 +451,7 @@ function ContainerCard({
                       <Trash2 size={12} />
                     </button>
                   </span>
+                  )}
                 </li>
               )
             )}
@@ -461,6 +471,8 @@ export default function CarryingStrip({
   instances,
   warnings,
   onConsumeFrom,
+  readOnly = false,
+  layout = "grid",
 }: {
   workoutId: string;
   route: RouteContext;
@@ -469,10 +481,18 @@ export default function CarryingStrip({
   packableItems: NutritionItemLite[];
   instances: InstanceView[];
   warnings: PlanWarning[];
-  onConsumeFrom: (instanceId: string) => void;
+  /** Container Eat/Drink buttons open the log form with this source. */
+  onConsumeFrom?: (instanceId: string) => void;
+  /** Review mode: show contents only, no packing, filling or removing. */
+  readOnly?: boolean;
+  /** "stack" for a narrow column, "grid" for full width. */
+  layout?: "grid" | "stack";
 }) {
+  if (readOnly && instances.length === 0) {
+    return <p className="text-sm text-black/50">No containers on this run.</p>;
+  }
   return (
-    <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+    <div className={layout === "stack" ? "flex flex-col gap-3" : "grid gap-3 md:grid-cols-2 lg:grid-cols-3"}>
           {instances.map((instance) => (
             <ContainerCard
               key={instance.id}
@@ -482,13 +502,16 @@ export default function CarryingStrip({
               route={route}
               warnings={warnings.filter((w) => w.instanceId === instance.id)}
               onConsumeFrom={onConsumeFrom}
+              readOnly={readOnly}
             />
           ))}
+      {!readOnly && (
       <AddContainerForm
         workoutId={workoutId}
         containerItems={containerItems}
         usedContainerIds={new Set(instances.map((i) => i.container.id))}
       />
+      )}
     </div>
   );
 }

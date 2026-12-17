@@ -1,6 +1,9 @@
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
-import { containerLabel, formatDistance, formatDuration, formatVolume } from "@/lib/format";
+import { Link2 } from "lucide-react";
+import Link from "next/link";
+import { containerLabel, formatVolume } from "@/lib/format";
+import { elevationGainM } from "@/lib/elevation";
 import {
   buildCumulativeDistances,
   buildPaceCurve,
@@ -17,20 +20,26 @@ import AidStationForm from "@/components/AidStationForm";
 import AidStationsList from "@/components/AidStationsList";
 import RouteMap from "@/components/RouteMapClient";
 import ElevationProfile from "@/components/ElevationProfile";
-import WorkoutNameEditor from "@/components/WorkoutNameEditor";
 import FuelingSummary from "@/components/FuelingSummary";
 import FuelingTimeline from "@/components/FuelingTimeline";
-import PlanPicker from "@/components/PlanPicker";
 import PlanDiff from "@/components/PlanDiff";
 import { computePlanDiff, toDiffEntries } from "@/lib/planDiff";
 import { WorkoutHoverProvider } from "@/components/WorkoutHoverContext";
+import NutritionTimeline from "@/components/NutritionTimeline";
+import CarryingStrip from "@/components/CarryingStrip";
+import WorkoutHeader from "@/components/WorkoutHeader";
+import Card, { cardClass } from "@/components/ui/Card";
+import { modeHref, type ActivityMode } from "@/components/ModeToggle";
 
 export default async function WorkoutDetailView({
   id,
   kind,
+  mode = "review",
 }: {
   id: string;
   kind: "ACTIVITY" | "PLAN";
+  /** Activities only: Review (read-only) or Log & edit. Plans are always editable. */
+  mode?: ActivityMode;
 }) {
   const isPlan = kind === "PLAN";
 
@@ -187,15 +196,39 @@ export default async function WorkoutDetailView({
     ? computePlanDiff(toDiffEntries(workout.basedOnPlan.logEntries), toDiffEntries(workout.logEntries))
     : null;
 
+  const route = {
+    workoutDurationSec: workout.durationSec,
+    workoutDistanceM: workout.distanceM,
+    paceCurve,
+  };
+  const editing = isPlan || mode === "edit";
+  const editHref = modeHref(`/workouts/${workout.id}`, "edit");
+
+  const routeViews = (
+    <>
+      <RouteMap points={points} markers={nutritionMarkers} distances={distances} heightClass="h-[460px]" />
+      <ElevationProfile series={elevationSeries} markers={nutritionMarkers} paceCurve={paceCurve} />
+    </>
+  );
+
+  const fuelingCards = (
+    <FuelingSummary
+      totals={fueling.totals}
+      perHour={fueling.perHour}
+      perMile={fueling.perMile}
+      hasDuration={workout.durationSec > 0}
+    />
+  );
+
   const aidStationsSection = (
     <div className="grid gap-8 md:grid-cols-2">
       <div>
-        <h2 className="text-lg font-medium mb-3">Add aid station</h2>
+        <h3 className="mb-3 text-sm font-medium text-black/70">Add aid station</h3>
         <AidStationForm workoutId={workout.id} workoutDistanceM={workout.distanceM} />
       </div>
 
       <div>
-        <h2 className="text-lg font-medium mb-3">Aid stations</h2>
+        <h3 className="mb-3 text-sm font-medium text-black/70">Aid stations</h3>
         <AidStationsList
           workoutId={workout.id}
           workoutDistanceM={workout.distanceM}
@@ -207,91 +240,149 @@ export default async function WorkoutDetailView({
 
   return (
     <div className="flex flex-col gap-6">
-      <div>
-        <WorkoutNameEditor workoutId={workout.id} name={workout.name} />
-        <p className="text-sm text-black/60 dark:text-white/60">
-          {formatDistance(workout.distanceM)} · {formatDuration(workout.durationSec)} ·{" "}
-          {(workout.startedAt ?? workout.uploadedAt).toLocaleDateString()}
-        </p>
-        {!isPlan && (
-          <div className="mt-2">
-            <PlanPicker
-              workoutId={workout.id}
-              currentPlanId={workout.basedOnPlan?.id ?? null}
-              currentPlanName={workout.basedOnPlan?.name ?? null}
-              plans={plans}
-            />
-          </div>
-        )}
-      </div>
+      <WorkoutHeader
+        workout={workout}
+        kind={kind}
+        mode={mode}
+        elevationGainM={elevationGainM(routePoints, distances)}
+        plans={plans}
+      />
 
       <WorkoutHoverProvider>
-        <RouteMap points={points} markers={nutritionMarkers} distances={distances} />
+        {editing ? (
+          <>
+            <NutritionSection
+              workoutId={workout.id}
+              kind={kind}
+              route={route}
+              items={items}
+              containerItems={containerItems}
+              hydrationItems={hydrationItems}
+              packableItems={packableItems}
+              instances={workout.containerInstances}
+              entries={workout.logEntries}
+              warnings={warnings}
+              // Elements passed from a server component into a client one
+              // aren't treated as static JSX there, so React needs keys.
+              routeViews={<div key="route" className="contents">{routeViews}</div>}
+              fueling={<div key="fueling">{fuelingCards}</div>}
+            />
 
-        <ElevationProfile series={elevationSeries} markers={nutritionMarkers} paceCurve={paceCurve} />
-
-        {isPlan ? (
-          aidStationsSection
+            {isPlan ? (
+              <Card title="Aid stations">{aidStationsSection}</Card>
+            ) : (
+              // Aid stations are mostly a planning tool; on an activity they're
+              // tucked away (e.g. ones imported from a linked plan).
+              <details className={`group ${cardClass} px-4 py-3`}>
+                <summary className="cursor-pointer select-none font-semibold">
+                  Aid stations ({workout.aidStations.length})
+                </summary>
+                <div className="mt-4">{aidStationsSection}</div>
+              </details>
+            )}
+          </>
         ) : (
-          // Aid stations are mostly a planning tool; on an activity they're
-          // tucked away (e.g. ones imported from a linked plan).
-          <details className="group">
-            <summary className="cursor-pointer text-lg font-medium select-none">
-              Aid stations ({workout.aidStations.length})
-            </summary>
-            <div className="mt-3">{aidStationsSection}</div>
-          </details>
-        )}
-
-        <NutritionSection
-          workoutId={workout.id}
-          kind={kind}
-          route={{
-            workoutDurationSec: workout.durationSec,
-            workoutDistanceM: workout.distanceM,
-            paceCurve,
-          }}
-          items={items}
-          containerItems={containerItems}
-          hydrationItems={hydrationItems}
-          packableItems={packableItems}
-          instances={workout.containerInstances}
-          entries={workout.logEntries}
-          warnings={warnings}
-          // NutritionSection places these next to its own elements, and elements
-          // passed from a server component into a client one aren't treated as
-          // static JSX there, so React needs keys on them (and their children).
-          fueling={
-            <div key="fueling" className="flex flex-col gap-3">
-              <FuelingSummary
-                key="summary"
-                totals={fueling.totals}
-                perHour={fueling.perHour}
-                perMile={fueling.perMile}
-              />
-              <FuelingTimeline
-                key="chart"
-                continuous={fueling.continuous}
-                discrete={fueling.discrete}
-                totals={fueling.totals}
-                workoutDurationSec={workout.durationSec}
-                workoutDistanceM={workout.distanceM}
-                paceCurve={paceCurve}
-                markers={nutritionMarkers}
-              />
-            </div>
-          }
-          planDiff={
-            planDiffRows && (
-              <div key="plan-diff">
-                <h2 key="title" className="text-lg font-medium mb-3">
-                  Planned vs actual ({workout.basedOnPlan!.name})
-                </h2>
-                <PlanDiff key="table" rows={planDiffRows} planName={workout.basedOnPlan!.name} />
+          <>
+            {!workout.basedOnPlan && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-black/20 px-5 py-4">
+                <p className="flex items-center gap-3 text-sm text-black/70">
+                  <Link2 size={18} className="shrink-0 text-forest-700" aria-hidden />
+                  <span>
+                    <span className="font-semibold text-black">No plan linked.</span> Showing what you actually
+                    took in. Link a plan to compare planned vs actual.
+                  </span>
+                </p>
+                <Link
+                  href={editHref}
+                  scroll={false}
+                  className="rounded-md bg-forest-700 px-4 py-2 text-sm font-medium text-white hover:bg-forest-800"
+                >
+                  Link a plan
+                </Link>
               </div>
-            )
-          }
-        />
+            )}
+
+            <div className="grid gap-6 lg:grid-cols-3">
+              <div className="flex min-w-0 flex-col gap-4 lg:col-span-2">{routeViews}</div>
+
+              {/* Same height as the map column on wide screens; the list scrolls. */}
+              <div className="relative min-h-80">
+                <Card
+                  className="flex flex-col lg:absolute lg:inset-0"
+                  title="Timeline"
+                  meta={
+                    workout.logEntries.length > 0
+                      ? `· ${workout.logEntries.length} ${workout.logEntries.length === 1 ? "event" : "events"}`
+                      : undefined
+                  }
+                  bodyClassName="min-h-0 flex-1 overflow-y-auto"
+                >
+                  <NutritionTimeline
+                    workoutId={workout.id}
+                    kind={kind}
+                    route={route}
+                    items={items}
+                    instances={workout.containerInstances}
+                    entries={workout.logEntries}
+                    shortEntryIds={new Set(warnings.map((w) => w.eventId))}
+                    readOnly
+                    emptyState={
+                      <div className="flex flex-col items-center gap-3 px-6 py-12 text-center">
+                        <p className="font-semibold">Nothing logged for this run yet</p>
+                        <p className="text-sm text-black/60">
+                          Pick a spot on the map or profile, then say what happened. Rough is fine; most
+                          people log from memory.
+                        </p>
+                        <Link
+                          href={editHref}
+                          scroll={false}
+                          className="rounded-md bg-forest-700 px-4 py-2 text-sm font-medium text-white hover:bg-forest-800"
+                        >
+                          Start logging
+                        </Link>
+                      </div>
+                    }
+                  />
+                </Card>
+              </div>
+            </div>
+
+            {fuelingCards}
+
+            <div className="grid gap-6 lg:grid-cols-3">
+              <div className="min-w-0 lg:col-span-2">
+                <FuelingTimeline
+                  continuous={fueling.continuous}
+                  discrete={fueling.discrete}
+                  totals={fueling.totals}
+                  workoutDurationSec={workout.durationSec}
+                  workoutDistanceM={workout.distanceM}
+                  paceCurve={paceCurve}
+                  markers={nutritionMarkers}
+                />
+              </div>
+              <Card className="self-start" title="Carrying">
+                <CarryingStrip
+                  workoutId={workout.id}
+                  route={route}
+                  containerItems={containerItems}
+                  hydrationItems={hydrationItems}
+                  packableItems={packableItems}
+                  instances={workout.containerInstances}
+                  warnings={warnings}
+                  readOnly
+                  layout="stack"
+                />
+              </Card>
+            </div>
+
+            {planDiffRows && (
+              <Card title="Planned vs. actual" meta={`· ${workout.basedOnPlan!.name}`}>
+                <PlanDiff rows={planDiffRows} planName={workout.basedOnPlan!.name} />
+              </Card>
+            )}
+          </>
+        )}
       </WorkoutHoverProvider>
     </div>
   );
