@@ -259,10 +259,18 @@ export default async function WorkoutDetailView({
           instances={workout.containerInstances}
           entries={workout.logEntries}
           warnings={warnings}
+          // Elements passed from this server component into a client component
+          // arrive with their children as arrays, so sibling children need keys.
           fueling={
             <div className="flex flex-col gap-3">
-              <FuelingSummary totals={fueling.totals} perHour={fueling.perHour} perMile={fueling.perMile} />
+              <FuelingSummary
+                key="summary"
+                totals={fueling.totals}
+                perHour={fueling.perHour}
+                perMile={fueling.perMile}
+              />
               <FuelingTimeline
+                key="chart"
                 continuous={fueling.continuous}
                 discrete={fueling.discrete}
                 totals={fueling.totals}
@@ -276,10 +284,10 @@ export default async function WorkoutDetailView({
           planDiff={
             planDiffRows && (
               <div>
-                <h2 className="text-lg font-medium mb-3">
+                <h2 key="title" className="text-lg font-medium mb-3">
                   Planned vs actual ({workout.basedOnPlan!.name})
                 </h2>
-                <PlanDiff rows={planDiffRows} planName={workout.basedOnPlan!.name} />
+                <PlanDiff key="table" rows={planDiffRows} planName={workout.basedOnPlan!.name} />
               </div>
             )
           }
