@@ -288,7 +288,7 @@ function ItemForm({
         <button
           type="submit"
           disabled={submitting}
-          className="self-start rounded-md bg-foreground text-background px-4 py-2 text-sm font-medium disabled:opacity-50"
+          className="self-start rounded-md bg-forest-700 text-white hover:bg-forest-800 px-4 py-2 text-sm font-medium disabled:opacity-50"
         >
           {submitting ? "Saving…" : isEditing ? "Save changes" : "Add item"}
         </button>

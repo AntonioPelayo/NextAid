@@ -11,7 +11,7 @@ export default function Home() {
       <div className="flex gap-4 mt-2">
         <Link
           href="/workouts"
-          className="rounded-md bg-foreground text-background px-4 py-2 text-sm font-medium"
+          className="rounded-md bg-forest-700 text-white hover:bg-forest-800 px-4 py-2 text-sm font-medium"
         >
           View activities
         </Link>

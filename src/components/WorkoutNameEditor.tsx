@@ -45,7 +45,7 @@ export default function WorkoutNameEditor({
         <button
           type="submit"
           disabled={submitting}
-          className="text-sm rounded-md bg-foreground text-background px-3 py-1 disabled:opacity-50"
+          className="text-sm rounded-md bg-forest-700 text-white hover:bg-forest-800 px-3 py-1 disabled:opacity-50"
         >
           Save
         </button>

@@ -245,7 +245,7 @@ function FillForm({
         <button
           type="submit"
           disabled={submitting}
-          className="rounded-md bg-foreground text-background px-3 py-1.5 text-sm font-medium disabled:opacity-50"
+          className="rounded-md bg-forest-700 text-white hover:bg-forest-800 px-3 py-1.5 text-sm font-medium disabled:opacity-50"
         >
           {submitting ? "Saving…" : isEditing ? "Save changes" : isLiquid ? "Add fill" : "Add to pack"}
         </button>
