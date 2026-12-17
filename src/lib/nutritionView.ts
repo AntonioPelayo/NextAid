@@ -16,6 +16,7 @@ export type NutritionItemLite = {
   name: string;
   category: "FOOD" | "HYDRATION" | "CONTAINER";
   subtype: string;
+  brand: string | null;
   carryMode: "LIQUID" | "SOLID" | null;
   servingSize: number | null;
   servingUnit: string | null;
@@ -50,7 +51,7 @@ export type EntryView = {
   notes: string | null;
   createdAt: string | Date;
   item: NutritionItemLite | null;
-  sourceInstance: { container: { name: string } } | null;
+  sourceInstance: { container: { name: string; brand: string | null } } | null;
 };
 
 /** A plan running short: something planned from a container that won't be in it by then. */

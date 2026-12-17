@@ -7,7 +7,7 @@ import TimeDistanceFields, {
   toDistanceOffsetM,
   toTimeOffsetSec,
 } from "@/components/TimeDistanceFields";
-import { formatVolume } from "@/lib/format";
+import { containerLabel, formatVolume } from "@/lib/format";
 import { saveLogEntry } from "@/lib/saveLogEntry";
 import {
   containerContents,
@@ -190,6 +190,8 @@ export default function NutritionEntryForm({
   const otherItems = loggableItems.filter((i) => !packedItemIds.has(i.id));
   const leftIn = (instanceId: string, id: string | null) => (id ? remaining[instanceId]?.[id] ?? 0 : 0);
   const solidSourceLeft = from && itemId ? leftIn(from, itemId) : null;
+  const fromContainer = instances.find((i) => i.id === from)?.container;
+  const fromLabel = fromContainer ? containerLabel(fromContainer) : "";
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-3">
@@ -201,7 +203,7 @@ export default function NutritionEntryForm({
               <optgroup label="Drink from a bottle or flask">
                 {liquidInstances.map((i) => (
                   <option key={i.id} value={`sip:${i.id}`}>
-                    {i.container.name} ({formatVolume(remainingMl[i.id] ?? 0)} left)
+                    {containerLabel(i.container)} ({formatVolume(remainingMl[i.id] ?? 0)} left)
                   </option>
                 ))}
               </optgroup>
@@ -239,7 +241,7 @@ export default function NutritionEntryForm({
               <option value="">No container</option>
               {solidInstances.map((i) => (
                 <option key={i.id} value={i.id}>
-                  {i.container.name}
+                  {containerLabel(i.container)}
                   {itemId ? ` (${leftIn(i.id, itemId)} left)` : ""}
                 </option>
               ))}
@@ -290,7 +292,7 @@ export default function NutritionEntryForm({
             />
             {solidSourceLeft != null && parseFloat(quantity || "0") > solidSourceLeft && (
               <p className="mt-1 text-xs text-amber-600">
-                Only {solidSourceLeft} left in {instances.find((i) => i.id === from)?.container.name}
+                Only {solidSourceLeft} left in {fromLabel}
                 {isPlan ? " — the plan will show it running short." : "."}
               </p>
             )}

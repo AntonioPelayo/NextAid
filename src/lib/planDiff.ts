@@ -1,3 +1,5 @@
+import { containerLabel } from "@/lib/format";
+
 type DiffItem = {
   id: string;
   name: string;
@@ -100,7 +102,7 @@ type ConsumptionEntry = {
   id: string;
   itemId: string | null;
   item: { id: string; name: string } | null;
-  sourceInstance: { container: { id: string; name: string } } | null;
+  sourceInstance: { container: { id: string; name: string; brand: string | null } } | null;
   quantity: number;
   volumeMl: number | null;
   timeOffsetSec: number | null;
@@ -135,7 +137,7 @@ export function toDiffEntries(entries: ConsumptionEntry[]): DiffEntry[] {
       {
         id: e.id,
         itemId: key,
-        item: { id: key, name: `Drink from ${container.name}`, unit: "ml" },
+        item: { id: key, name: `Drink from ${containerLabel(container)}`, unit: "ml" },
         quantity: e.volumeMl ?? 0,
         ...offsets,
       },

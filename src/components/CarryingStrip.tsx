@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Pencil, Trash2 } from "lucide-react";
-import { formatDistance, formatOffset, formatVolume } from "@/lib/format";
+import { containerLabel, formatDistance, formatOffset, formatVolume } from "@/lib/format";
 import TimeDistanceFields, {
   clampToWorkoutBounds,
   toDistanceOffsetM,
@@ -97,7 +97,7 @@ function AddContainerForm({
         >
           {availableItems.map((c) => (
             <option key={c.id} value={c.id}>
-              {c.name}
+              {containerLabel(c)}
             </option>
           ))}
         </select>
@@ -315,12 +315,12 @@ function ContainerCard({
     <div className="flex flex-col gap-3 rounded-lg border border-black/10 dark:border-white/10 p-3">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <p className="font-medium">{instance.container.name}</p>
+          <p className="font-medium">{containerLabel(instance.container)}</p>
           <p className="text-xs text-black/50 dark:text-white/50">{isLiquid ? "Bottle / flask" : "Vest / belt / pack"}</p>
         </div>
         <button
           onClick={() => request(`/api/container-instances/${instance.id}`, { method: "DELETE" })}
-          aria-label={`Stop carrying ${instance.container.name}`}
+          aria-label={`Stop carrying ${containerLabel(instance.container)}`}
           title="Remove from this activity"
           className="rounded p-1 text-black/40 hover:text-red-600 hover:bg-red-500/10 dark:text-white/40"
         >

@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
-import { formatDistance, formatDuration } from "@/lib/format";
+import { containerLabel, formatDistance, formatDuration, formatVolume } from "@/lib/format";
 import {
   buildCumulativeDistances,
   buildPaceCurve,
@@ -9,7 +9,6 @@ import {
   type RoutePoint,
 } from "@/lib/routeGeo";
 import { computeFuelingSummary } from "@/lib/fuelingMath";
-import { formatVolume } from "@/lib/format";
 import { logEntryInclude } from "@/lib/consumptionRules";
 import { containerContents, type PlanWarning } from "@/lib/nutritionView";
 import type { NutritionMarker } from "@/components/RouteMap";
@@ -111,7 +110,7 @@ export default async function WorkoutDetailView({
 
   // Everything consumed, whether or not it came from a container.
   for (const entry of workout.logEntries) {
-    const source = entry.sourceInstance?.container.name;
+    const source = entry.sourceInstance ? containerLabel(entry.sourceInstance.container) : undefined;
     const marker = entry.item
       ? markerAt(`log-${entry.id}`, entry, {
           category: entry.item.category === "FOOD" ? "FOOD" : "HYDRATION",
@@ -134,7 +133,7 @@ export default async function WorkoutDetailView({
       const marker = markerAt(`fill-${fill.id}`, fill, {
         category: "HYDRATION",
         subtype: fill.item.subtype,
-        label: `Filled ${instance.container.name} with ${fill.quantity}× ${fill.item.name}`,
+        label: `Filled ${containerLabel(instance.container)} with ${fill.quantity}× ${fill.item.name}`,
       });
       if (marker) nutritionMarkers.push(marker);
     }
@@ -146,9 +145,9 @@ export default async function WorkoutDetailView({
   const warnings: PlanWarning[] = workout.containerInstances.flatMap((instance) =>
     containerContents(instance).shortfalls.map((shortfall) => ({
       ...shortfall,
-      name: shortfall.unit === "ml" ? instance.container.name : shortfall.name,
+      name: shortfall.unit === "ml" ? containerLabel(instance.container) : shortfall.name,
       instanceId: instance.id,
-      containerName: instance.container.name,
+      containerName: containerLabel(instance.container),
     }))
   );
 

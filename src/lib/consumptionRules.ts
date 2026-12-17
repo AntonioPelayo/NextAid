@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { containerLabel } from "@/lib/format";
 import {
   buildContainerLedger,
   computeContainerState,
@@ -130,7 +131,7 @@ export async function validateLogEntry(
     if (missing > 0) {
       violation.shortfall = {
         instanceId: instance.id,
-        containerName: instance.container.name,
+        containerName: containerLabel(instance.container),
         itemId: item.id,
         itemName: item.name,
         missing,

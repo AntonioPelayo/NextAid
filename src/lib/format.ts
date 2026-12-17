@@ -22,3 +22,14 @@ export function formatOffset(timeOffsetSec: number | null, distanceOffsetM: numb
   if (distanceOffsetM != null) parts.push(formatDistance(distanceOffsetM));
   return parts.length > 0 ? parts.join(" / ") : "—";
 }
+
+/**
+ * A container's display name with its brand ("Hydrapak 500ml Handheld
+ * Skyflask"), since many names ("700ml", "LF 2L") are vague on their own.
+ * Skips the brand when the name already starts with it.
+ */
+export function containerLabel(container: { name: string; brand?: string | null }): string {
+  const brand = container.brand?.trim();
+  if (!brand || container.name.toLowerCase().startsWith(brand.toLowerCase())) return container.name;
+  return `${brand} ${container.name}`;
+}

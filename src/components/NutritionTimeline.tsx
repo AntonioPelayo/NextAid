@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Pencil, Trash2 } from "lucide-react";
-import { formatDuration, formatVolume } from "@/lib/format";
+import { containerLabel, formatDuration, formatVolume } from "@/lib/format";
 import { iconAndColorFor } from "@/lib/nutritionIcons";
 import { timeAtDistance } from "@/lib/routeGeo";
 import { saveLogEntry } from "@/lib/saveLogEntry";
@@ -22,7 +22,7 @@ import {
 
 function describe(entry: EntryView): string {
   if (!entry.item) {
-    return `Drank ${formatVolume(entry.volumeMl ?? 0)} from ${entry.sourceInstance?.container.name ?? "a container"}`;
+    return `Drank ${formatVolume(entry.volumeMl ?? 0)} from ${entry.sourceInstance ? containerLabel(entry.sourceInstance.container) : "a container"}`;
   }
   return `${entry.quantity !== 1 ? `${entry.quantity}× ` : ""}${entry.item.name}`;
 }
@@ -132,7 +132,7 @@ function TimelineRow({
               <option value="">no container</option>
               {solidInstances.map((i) => (
                 <option key={i.id} value={i.id}>
-                  {i.container.name}
+                  {containerLabel(i.container)}
                 </option>
               ))}
             </select>
