@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
-import { logEntryInclude, validateLogEntry } from "@/lib/consumptionRules";
+import { logEntryInclude, packAtStart, validateLogEntry } from "@/lib/consumptionRules";
 
 // Partial update: omitted fields keep their current value, null clears.
 const updateSchema = z.object({
@@ -13,6 +13,7 @@ const updateSchema = z.object({
   distanceOffsetM: z.number().nonnegative().optional().nullable(),
   rating: z.number().int().min(1).max(5).optional().nullable(),
   notes: z.string().optional().nullable(),
+  autoPack: z.boolean().optional(), // see POST /api/log-entries
 });
 
 export async function PATCH(
@@ -28,9 +29,10 @@ export async function PATCH(
 
   const current = await prisma.logEntry.findUnique({ where: { id } });
   if (!current) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  const merged = { ...current, ...parsed.data };
+  const { autoPack, ...changes } = parsed.data;
+  const merged = { ...current, ...changes };
 
-  const error = await validateLogEntry(
+  const violation = await validateLogEntry(
     {
       workoutId: current.workoutId,
       itemId: merged.itemId,
@@ -42,14 +44,16 @@ export async function PATCH(
     },
     id
   );
-  if (error) return NextResponse.json({ error }, { status: 400 });
+  if (violation && !(autoPack && violation.shortfall)) {
+    return NextResponse.json(violation, { status: violation.shortfall ? 409 : 400 });
+  }
 
-  const entry = await prisma.logEntry.update({
-    where: { id },
-    data: parsed.data,
-    include: logEntryInclude,
-  });
-  return NextResponse.json(entry);
+  const update = prisma.logEntry.update({ where: { id }, data: changes, include: logEntryInclude });
+  if (violation?.shortfall) {
+    const [, entry] = await prisma.$transaction([packAtStart(violation.shortfall), update]);
+    return NextResponse.json(entry);
+  }
+  return NextResponse.json(await update);
 }
 
 export async function DELETE(

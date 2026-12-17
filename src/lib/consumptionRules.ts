@@ -3,14 +3,19 @@ import {
   buildContainerLedger,
   computeContainerState,
   computeSolidInventoryState,
-  InsufficientQuantityError,
   type ContainerFillInput,
+  type Shortfall,
   type SourcedConsumptionInput,
 } from "@/lib/containerMath";
 
-// Server-side rules shared by the log-entry and container-event APIs, so that
-// a container's inventory (fills minus sourced log entries) can never go
-// negative, whichever side of it is being changed.
+// Server-side rules shared by the log-entry and container-event APIs.
+//
+// A container's inventory is its fills minus the log entries sourced from it.
+// On an ACTIVITY that inventory is a record of what was actually carried, so
+// it can't go negative: a change that would overdraw it is refused (with the
+// missing amount, so the UI can offer to add it to what was packed). On a
+// PLAN, running short is something to plan around, so it's allowed and shown
+// as a warning instead.
 
 export type LogEntryShape = {
   workoutId: string;
@@ -22,10 +27,22 @@ export type LogEntryShape = {
   distanceOffsetM: number | null;
 };
 
+/** Missing packed servings that would make an activity entry valid. */
+export type PackShortfall = {
+  instanceId: string;
+  containerName: string;
+  itemId: string;
+  itemName: string;
+  missing: number;
+};
+
+export type RuleViolation = { error: string; shortfall?: PackShortfall };
+
 async function loadInstance(instanceId: string) {
   return prisma.containerInstance.findUnique({
     where: { id: instanceId },
     include: {
+      workout: { select: { kind: true } },
       container: true,
       events: { include: { item: true } },
       logEntries: { include: { item: true } },
@@ -35,58 +52,56 @@ async function loadInstance(instanceId: string) {
 
 type LoadedInstance = NonNullable<Awaited<ReturnType<typeof loadInstance>>>;
 
-/** Returns an error message if the ledger overdraws the container, else null. */
-function inventoryError(
+function shortfallsOf(
   carryMode: "LIQUID" | "SOLID" | null,
   fills: ContainerFillInput[],
   consumptions: SourcedConsumptionInput[]
-): string | null {
+): Shortfall[] {
   const ledger = buildContainerLedger(fills, consumptions);
-  try {
-    if (carryMode === "LIQUID") computeContainerState(ledger, { strict: true });
-    else computeSolidInventoryState(ledger, { strict: true });
-    return null;
-  } catch (err) {
-    if (err instanceof InsufficientQuantityError) {
-      return carryMode === "LIQUID"
-        ? `Not enough liquid in the container at that point: only ${Math.round(err.available)}ml left`
-        : `Not enough packed in the container at that point: only ${err.available} left`;
-    }
-    throw err;
-  }
+  return carryMode === "LIQUID"
+    ? computeContainerState(ledger).shortfalls
+    : computeSolidInventoryState(ledger).shortfalls;
+}
+
+function describe(carryMode: "LIQUID" | "SOLID" | null, first: Shortfall): string {
+  return carryMode === "LIQUID"
+    ? `Not enough liquid in the container at that point: only ${Math.round(first.available)}ml left`
+    : `Not enough ${first.name} packed in the container at that point: only ${first.available} left`;
 }
 
 /**
  * Validates a log entry about to be created (`existingId` null) or updated.
- * Returns an error message, or null if it is valid.
+ * Returns null if it's valid.
  */
 export async function validateLogEntry(
   entry: LogEntryShape,
   existingId: string | null
-): Promise<string | null> {
+): Promise<RuleViolation | null> {
   if (!entry.sourceInstanceId) {
-    if (!entry.itemId) return "Pick an item";
-    if (entry.volumeMl != null) return "Volume only applies when drinking from a container";
+    if (!entry.itemId) return { error: "Pick an item" };
+    if (entry.volumeMl != null) return { error: "Volume only applies when drinking from a container" };
     return null;
   }
 
   const instance = await loadInstance(entry.sourceInstanceId);
   if (!instance || instance.workoutId !== entry.workoutId) {
-    return "That container isn't part of this activity";
+    return { error: "That container isn't part of this activity" };
   }
 
   const isLiquid = instance.container.carryMode === "LIQUID";
   if (isLiquid && (entry.itemId || !entry.volumeMl)) {
-    return "Drinking from a bottle or flask is logged as a volume (ml) of what's in it";
+    return { error: "Drinking from a bottle or flask is logged as a volume (ml) of what's in it" };
   }
   if (!isLiquid && (!entry.itemId || entry.volumeMl != null)) {
-    return "Pick which packed item was eaten";
+    return { error: "Pick which item was taken from the container" };
   }
 
   const item = entry.itemId
     ? await prisma.nutritionItem.findUnique({ where: { id: entry.itemId } })
     : null;
-  if (entry.itemId && !item) return "Unknown item";
+  if (entry.itemId && !item) return { error: "Unknown item" };
+
+  if (instance.workout.kind === "PLAN") return null;
 
   const others = instance.logEntries.filter((e) => e.id !== existingId);
   const candidate: SourcedConsumptionInput = {
@@ -99,12 +114,35 @@ export async function validateLogEntry(
     distanceOffsetM: entry.distanceOffsetM,
     createdAt: new Date(),
   };
-  return inventoryError(instance.container.carryMode, instance.events, [...others.map(asConsumption), candidate]);
+  const shortfalls = shortfallsOf(instance.container.carryMode, instance.events, [
+    ...others.map(asConsumption),
+    candidate,
+  ]);
+  if (shortfalls.length === 0) return null;
+
+  const violation: RuleViolation = { error: describe(instance.container.carryMode, shortfalls[0]) };
+  if (!isLiquid && item) {
+    // Shortfalls aren't consumed, so they don't reduce what's left for later
+    // entries: packing their total at the start covers every one of them.
+    const missing = shortfalls
+      .filter((s) => s.itemId === item.id)
+      .reduce((sum, s) => sum + (s.requested - s.available), 0);
+    if (missing > 0) {
+      violation.shortfall = {
+        instanceId: instance.id,
+        containerName: instance.container.name,
+        itemId: item.id,
+        itemName: item.name,
+        missing,
+      };
+    }
+  }
+  return violation;
 }
 
 /**
  * Validates replacing (or, with `replacement` null, deleting) a FILL event:
- * the container's already-logged consumption must still fit.
+ * on an activity, what was already consumed from the container must still fit.
  */
 export async function validateFillChange(
   instanceId: string,
@@ -113,14 +151,33 @@ export async function validateFillChange(
 ): Promise<string | null> {
   const instance = await loadInstance(instanceId);
   if (!instance) return "Container not found";
+  if (instance.workout.kind === "PLAN") return null;
+
   const fills: ContainerFillInput[] = instance.events.filter((f) => f.id !== fillId);
   if (replacement) fills.push(replacement);
-  const error = inventoryError(
+  const shortfalls = shortfallsOf(
     instance.container.carryMode,
     fills,
     instance.logEntries.map(asConsumption)
   );
-  return error && `${error}. Remove or move what was consumed from it first.`;
+  return shortfalls.length
+    ? `${describe(instance.container.carryMode, shortfalls[0])}. Remove or move what was consumed from it first.`
+    : null;
+}
+
+/** A FILL at the start of the route that packs the missing servings. */
+export function packAtStart(shortfall: PackShortfall) {
+  return prisma.containerEvent.create({
+    data: {
+      instanceId: shortfall.instanceId,
+      type: "FILL",
+      itemId: shortfall.itemId,
+      quantity: shortfall.missing,
+      timeOffsetSec: 0,
+      distanceOffsetM: 0,
+      notes: "added when logging",
+    },
+  });
 }
 
 function asConsumption(e: LoadedInstance["logEntries"][number]): SourcedConsumptionInput {

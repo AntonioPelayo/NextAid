@@ -9,18 +9,11 @@ import {
   type RoutePoint,
 } from "@/lib/routeGeo";
 import { computeFuelingSummary } from "@/lib/fuelingMath";
-import {
-  buildContainerLedger,
-  computeContainerState,
-  computeSolidInventoryState,
-} from "@/lib/containerMath";
 import { formatVolume } from "@/lib/format";
 import { logEntryInclude } from "@/lib/consumptionRules";
-import type { InventoryOption } from "@/components/LogEntryForm";
+import { containerContents, type PlanWarning } from "@/lib/nutritionView";
 import type { NutritionMarker } from "@/components/RouteMap";
-import LogEntryForm from "@/components/LogEntryForm";
-import LogEntriesList from "@/components/LogEntriesList";
-import ContainerInstancesSection from "@/components/ContainerInstancesSection";
+import NutritionSection from "@/components/NutritionSection";
 import AidStationForm from "@/components/AidStationForm";
 import AidStationsList from "@/components/AidStationsList";
 import RouteMap from "@/components/RouteMapClient";
@@ -147,26 +140,17 @@ export default async function WorkoutDetailView({
     }
   }
 
-  // What's left in each container by the end, offered first when logging.
-  const inventory = workout.containerInstances.flatMap((instance): InventoryOption[] => {
-    const ledger = buildContainerLedger(instance.events, instance.logEntries);
-    if (instance.container.carryMode === "LIQUID") {
-      const remainingMl = computeContainerState(ledger).currentVolumeMl;
-      return remainingMl > 0
-        ? [{ kind: "LIQUID" as const, instanceId: instance.id, containerName: instance.container.name, remainingMl }]
-        : [];
-    }
-    return computeSolidInventoryState(ledger)
-      .perItem.filter((i) => i.remaining > 0)
-      .map((i) => ({
-        kind: "SOLID" as const,
-        instanceId: instance.id,
-        containerName: instance.container.name,
-        itemId: i.itemId,
-        itemName: i.name,
-        remaining: i.remaining,
-      }));
-  });
+  // Points where a container runs short of what's planned from it. On plans
+  // this is a warning to plan around; activities can't get here (the API
+  // refuses overdrawing what was actually carried).
+  const warnings: PlanWarning[] = workout.containerInstances.flatMap((instance) =>
+    containerContents(instance).shortfalls.map((shortfall) => ({
+      ...shortfall,
+      name: shortfall.unit === "ml" ? instance.container.name : shortfall.name,
+      instanceId: instance.id,
+      containerName: instance.container.name,
+    }))
+  );
 
   for (const aidStation of workout.aidStations) {
     const placement = resolveEventPlacement(routePoints, distances, {
@@ -271,52 +255,22 @@ export default async function WorkoutDetailView({
         </div>
       )}
 
-      <div className="grid gap-8 md:grid-cols-2">
-        <div>
-          <h2 className="text-lg font-medium mb-3">
-            {isPlan ? "Add planned nutrition" : "Log nutrition"}
-          </h2>
-          <LogEntryForm
-            workoutId={workout.id}
-            workoutDurationSec={workout.durationSec}
-            workoutDistanceM={workout.distanceM}
-            paceCurve={paceCurve}
-            items={items}
-            inventory={inventory}
-            kind={kind}
-          />
-        </div>
-
-        <div>
-          <h2 className="text-lg font-medium mb-3">
-            {isPlan ? "Planned nutrition" : "Logged entries"}
-          </h2>
-          <LogEntriesList
-            workoutId={workout.id}
-            workoutDurationSec={workout.durationSec}
-            workoutDistanceM={workout.distanceM}
-            paceCurve={paceCurve}
-            items={items}
-            inventory={inventory}
-            entries={workout.logEntries}
-            kind={kind}
-          />
-        </div>
-      </div>
-
-      <div>
-        <h2 className="text-lg font-medium mb-3">Containers</h2>
-        <ContainerInstancesSection
-          workoutId={workout.id}
-          workoutDurationSec={workout.durationSec}
-          workoutDistanceM={workout.distanceM}
-          paceCurve={paceCurve}
-          containerItems={containerItems}
-          hydrationItems={hydrationItems}
-          packableItems={packableItems}
-          instances={workout.containerInstances}
-        />
-      </div>
+      <NutritionSection
+        workoutId={workout.id}
+        kind={kind}
+        route={{
+          workoutDurationSec: workout.durationSec,
+          workoutDistanceM: workout.distanceM,
+          paceCurve,
+        }}
+        items={items}
+        containerItems={containerItems}
+        hydrationItems={hydrationItems}
+        packableItems={packableItems}
+        instances={workout.containerInstances}
+        entries={workout.logEntries}
+        warnings={warnings}
+      />
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
-import { logEntryInclude, validateLogEntry } from "@/lib/consumptionRules";
+import { logEntryInclude, packAtStart, validateLogEntry } from "@/lib/consumptionRules";
 
 // A log entry is either servings of an item (optionally taken from a SOLID
 // container in this workout), or a volume sipped from a LIQUID container.
@@ -16,6 +16,9 @@ const createSchema = z.object({
   distanceOffsetM: z.number().nonnegative().optional(),
   rating: z.number().int().min(1).max(5).optional(),
   notes: z.string().optional(),
+  // Activity only: if the source container didn't have enough packed, add the
+  // missing servings to what was packed at the start (after the user agreed).
+  autoPack: z.boolean().optional(),
 });
 
 export async function POST(req: NextRequest) {
@@ -24,9 +27,9 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
-  const data = parsed.data;
+  const { autoPack, ...data } = parsed.data;
 
-  const error = await validateLogEntry(
+  const violation = await validateLogEntry(
     {
       workoutId: data.workoutId,
       itemId: data.itemId ?? null,
@@ -38,8 +41,14 @@ export async function POST(req: NextRequest) {
     },
     null
   );
-  if (error) return NextResponse.json({ error }, { status: 400 });
+  if (violation && !(autoPack && violation.shortfall)) {
+    return NextResponse.json(violation, { status: violation.shortfall ? 409 : 400 });
+  }
 
-  const entry = await prisma.logEntry.create({ data, include: logEntryInclude });
-  return NextResponse.json(entry, { status: 201 });
+  const create = prisma.logEntry.create({ data, include: logEntryInclude });
+  if (violation?.shortfall) {
+    const [, entry] = await prisma.$transaction([packAtStart(violation.shortfall), create]);
+    return NextResponse.json(entry, { status: 201 });
+  }
+  return NextResponse.json(await create, { status: 201 });
 }

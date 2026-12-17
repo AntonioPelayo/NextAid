@@ -70,11 +70,28 @@ export type DrinkConsumption = {
   caffeineMg: number;
 };
 
+/**
+ * A consumption that asked for more than the container held at that point.
+ * In strict mode this throws instead; otherwise it's recorded here (used to
+ * warn on plans, where running short is something to plan around).
+ */
+export type Shortfall = {
+  eventId: string;
+  itemId: string | null; // null for a sip of a LIQUID container's mix
+  name: string;
+  unit: "servings" | "ml";
+  requested: number;
+  available: number;
+  timeOffsetSec: number | null;
+  distanceOffsetM: number | null;
+};
+
 export type ContainerState = {
   currentVolumeMl: number;
   totalFilledMl: number;
   totalDrunkMl: number;
   drinkConsumption: DrinkConsumption[];
+  shortfalls: Shortfall[];
   totals: Omit<DrinkConsumption, "eventId" | "volumeMl">;
 };
 
@@ -156,6 +173,7 @@ export function computeContainerState(
   let totalDrunkMl = 0;
   let currentConcentration: Concentration = ZERO_CONCENTRATION;
   const drinkConsumption: DrinkConsumption[] = [];
+  const shortfalls: Shortfall[] = [];
 
   const totals = {
     calories: 0,
@@ -178,8 +196,20 @@ export function computeContainerState(
       currentVolumeMl += eventVolumeMl;
       totalFilledMl += eventVolumeMl;
     } else {
-      if (options?.strict && eventVolumeMl > currentVolumeMl) {
-        throw new InsufficientQuantityError(Math.max(currentVolumeMl, 0), eventVolumeMl);
+      if (eventVolumeMl > currentVolumeMl + 1e-9) {
+        if (options?.strict) {
+          throw new InsufficientQuantityError(Math.max(currentVolumeMl, 0), eventVolumeMl);
+        }
+        shortfalls.push({
+          eventId: event.id,
+          itemId: null,
+          name: "drink",
+          unit: "ml",
+          requested: eventVolumeMl,
+          available: Math.max(currentVolumeMl, 0),
+          timeOffsetSec: event.timeOffsetSec,
+          distanceOffsetM: event.distanceOffsetM,
+        });
       }
       const drinkVolume = Math.min(eventVolumeMl, Math.max(currentVolumeMl, 0));
       currentVolumeMl -= drinkVolume;
@@ -207,7 +237,7 @@ export function computeContainerState(
     }
   }
 
-  return { currentVolumeMl, totalFilledMl, totalDrunkMl, drinkConsumption, totals };
+  return { currentVolumeMl, totalFilledMl, totalDrunkMl, drinkConsumption, shortfalls, totals };
 }
 
 export type SolidInventoryItem = {
@@ -234,6 +264,7 @@ export type SolidConsumption = {
 export type SolidInventoryState = {
   perItem: SolidInventoryItem[];
   eatConsumption: SolidConsumption[];
+  shortfalls: Shortfall[];
   totals: Omit<SolidConsumption, "eventId" | "itemId" | "name" | "quantity">;
 };
 
@@ -253,6 +284,7 @@ export function computeSolidInventoryState(
 
   const perItemMap = new Map<string, SolidInventoryItem>();
   const eatConsumption: SolidConsumption[] = [];
+  const shortfalls: Shortfall[] = [];
   const totals = {
     calories: 0,
     carbsG: 0,
@@ -279,8 +311,20 @@ export function computeSolidInventoryState(
       entry.packed += quantity;
     } else {
       const remainingBefore = entry.packed - entry.eaten;
-      if (options?.strict && quantity > remainingBefore) {
-        throw new InsufficientQuantityError(Math.max(remainingBefore, 0), quantity);
+      if (quantity > remainingBefore + 1e-9) {
+        if (options?.strict) {
+          throw new InsufficientQuantityError(Math.max(remainingBefore, 0), quantity);
+        }
+        shortfalls.push({
+          eventId: event.id,
+          itemId,
+          name: entry.name,
+          unit: "servings",
+          requested: quantity,
+          available: Math.max(remainingBefore, 0),
+          timeOffsetSec: event.timeOffsetSec,
+          distanceOffsetM: event.distanceOffsetM,
+        });
       }
       const eatenQuantity = Math.min(quantity, Math.max(remainingBefore, 0));
       entry.eaten += eatenQuantity;
@@ -312,5 +356,5 @@ export function computeSolidInventoryState(
     perItemMap.set(itemId, entry);
   }
 
-  return { perItem: Array.from(perItemMap.values()), eatConsumption, totals };
+  return { perItem: Array.from(perItemMap.values()), eatConsumption, shortfalls, totals };
 }
