@@ -86,42 +86,38 @@ export default function NutritionSection({
 
       {fueling}
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <Card
-          className="min-w-0 self-start lg:col-span-2"
-          title={isPlan ? "Planned, in route order" : "Timeline"}
-          meta={entries.length > 0 ? `· ${entries.length} ${entries.length === 1 ? "event" : "events"}` : undefined}
-          bodyClassName=""
-        >
-          <NutritionTimeline
-            workoutId={workoutId}
-            kind={kind}
-            route={route}
-            items={items}
-            instances={instances}
-            entries={entries}
-            aidStations={aidStations}
-            shortEntryIds={new Set(warnings.map((w) => w.eventId))}
-            emptyState={
-              <p className="p-4 text-sm text-black/50">{isPlan ? "Nothing planned yet." : "Nothing logged yet."}</p>
-            }
-          />
-        </Card>
+      <Card
+        title={isPlan ? "Planned, in route order" : "Timeline"}
+        meta={entries.length > 0 ? `· ${entries.length} ${entries.length === 1 ? "event" : "events"}` : undefined}
+        bodyClassName=""
+      >
+        <NutritionTimeline
+          workoutId={workoutId}
+          kind={kind}
+          route={route}
+          items={items}
+          instances={instances}
+          entries={entries}
+          aidStations={aidStations}
+          shortEntryIds={new Set(warnings.map((w) => w.eventId))}
+          emptyState={
+            <p className="p-4 text-sm text-black/50">{isPlan ? "Nothing planned yet." : "Nothing logged yet."}</p>
+          }
+        />
+      </Card>
 
-        <Card className="min-w-0 self-start" title={isPlan ? "Carrying (planned)" : "Carrying"}>
-          <CarryingStrip
-            workoutId={workoutId}
-            route={route}
-            containerItems={containerItems}
-            hydrationItems={hydrationItems}
-            packableItems={packableItems}
-            instances={instances}
-            warnings={warnings}
-            onConsumeFrom={consumeFrom}
-            layout="stack"
-          />
-        </Card>
-      </div>
+      <Card title={isPlan ? "Carrying (planned)" : "Carrying"}>
+        <CarryingStrip
+          workoutId={workoutId}
+          route={route}
+          containerItems={containerItems}
+          hydrationItems={hydrationItems}
+          packableItems={packableItems}
+          instances={instances}
+          warnings={warnings}
+          onConsumeFrom={consumeFrom}
+        />
+      </Card>
     </>
   );
 }

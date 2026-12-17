@@ -472,7 +472,6 @@ export default function CarryingStrip({
   warnings,
   onConsumeFrom,
   readOnly = false,
-  layout = "grid",
 }: {
   workoutId: string;
   route: RouteContext;
@@ -485,14 +484,12 @@ export default function CarryingStrip({
   onConsumeFrom?: (instanceId: string) => void;
   /** Review mode: show contents only, no packing, filling or removing. */
   readOnly?: boolean;
-  /** "stack" for a narrow column, "grid" for full width. */
-  layout?: "grid" | "stack";
 }) {
   if (readOnly && instances.length === 0) {
     return <p className="text-sm text-black/50">No containers on this run.</p>;
   }
   return (
-    <div className={layout === "stack" ? "flex flex-col gap-3" : "grid gap-3 md:grid-cols-2 lg:grid-cols-3"}>
+    <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
           {instances.map((instance) => (
             <ContainerCard
               key={instance.id}

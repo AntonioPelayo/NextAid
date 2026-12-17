@@ -351,38 +351,34 @@ export default async function WorkoutDetailView({
 
             {fuelingCards}
 
-            <div className="grid gap-6 lg:grid-cols-3">
-              <div className="min-w-0 lg:col-span-2">
-                <FuelingTimeline
-                  continuous={fueling.continuous}
-                  discrete={fueling.discrete}
-                  totals={fueling.totals}
-                  workoutDurationSec={workout.durationSec}
-                  workoutDistanceM={workout.distanceM}
-                  paceCurve={paceCurve}
-                  markers={nutritionMarkers}
-                />
-              </div>
-              <Card className="self-start" title="Carrying">
-                <CarryingStrip
-                  workoutId={workout.id}
-                  route={route}
-                  containerItems={containerItems}
-                  hydrationItems={hydrationItems}
-                  packableItems={packableItems}
-                  instances={workout.containerInstances}
-                  warnings={warnings}
-                  readOnly
-                  layout="stack"
-                />
-              </Card>
-            </div>
-
             {planDiffRows && (
               <Card title="Planned vs. actual" meta={`· ${workout.basedOnPlan!.name}`}>
                 <PlanDiff rows={planDiffRows} planName={workout.basedOnPlan!.name} />
               </Card>
             )}
+
+            <FuelingTimeline
+              continuous={fueling.continuous}
+              discrete={fueling.discrete}
+              totals={fueling.totals}
+              workoutDurationSec={workout.durationSec}
+              workoutDistanceM={workout.distanceM}
+              paceCurve={paceCurve}
+              markers={nutritionMarkers}
+            />
+
+            <Card title="Carrying">
+              <CarryingStrip
+                workoutId={workout.id}
+                route={route}
+                containerItems={containerItems}
+                hydrationItems={hydrationItems}
+                packableItems={packableItems}
+                instances={workout.containerInstances}
+                warnings={warnings}
+                readOnly
+              />
+            </Card>
           </>
         )}
       </WorkoutHoverProvider>
