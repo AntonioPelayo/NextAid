@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
+import { logEntryInclude, validateLogEntry } from "@/lib/consumptionRules";
 
+// Partial update: omitted fields keep their current value, null clears.
 const updateSchema = z.object({
-  itemId: z.string().min(1),
-  containerId: z.string().min(1).optional().nullable(),
-  quantity: z.number().positive(),
+  itemId: z.string().min(1).optional().nullable(),
+  sourceInstanceId: z.string().min(1).optional().nullable(),
+  quantity: z.number().positive().optional(),
+  volumeMl: z.number().positive().optional().nullable(),
   timeOffsetSec: z.number().int().nonnegative().optional().nullable(),
   distanceOffsetM: z.number().nonnegative().optional().nullable(),
   rating: z.number().int().min(1).max(5).optional().nullable(),
@@ -23,10 +26,28 @@ export async function PATCH(
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
 
+  const current = await prisma.logEntry.findUnique({ where: { id } });
+  if (!current) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const merged = { ...current, ...parsed.data };
+
+  const error = await validateLogEntry(
+    {
+      workoutId: current.workoutId,
+      itemId: merged.itemId,
+      sourceInstanceId: merged.sourceInstanceId,
+      quantity: merged.quantity,
+      volumeMl: merged.volumeMl,
+      timeOffsetSec: merged.timeOffsetSec,
+      distanceOffsetM: merged.distanceOffsetM,
+    },
+    id
+  );
+  if (error) return NextResponse.json({ error }, { status: 400 });
+
   const entry = await prisma.logEntry.update({
     where: { id },
     data: parsed.data,
-    include: { item: true, container: true },
+    include: logEntryInclude,
   });
   return NextResponse.json(entry);
 }

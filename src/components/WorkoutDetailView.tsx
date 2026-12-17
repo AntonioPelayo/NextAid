@@ -9,6 +9,14 @@ import {
   type RoutePoint,
 } from "@/lib/routeGeo";
 import { computeFuelingSummary } from "@/lib/fuelingMath";
+import {
+  buildContainerLedger,
+  computeContainerState,
+  computeSolidInventoryState,
+} from "@/lib/containerMath";
+import { formatVolume } from "@/lib/format";
+import { logEntryInclude } from "@/lib/consumptionRules";
+import type { InventoryOption } from "@/components/LogEntryForm";
 import type { NutritionMarker } from "@/components/RouteMap";
 import LogEntryForm from "@/components/LogEntryForm";
 import LogEntriesList from "@/components/LogEntriesList";
@@ -22,7 +30,7 @@ import FuelingSummary from "@/components/FuelingSummary";
 import FuelingTimeline from "@/components/FuelingTimeline";
 import PlanPicker from "@/components/PlanPicker";
 import PlanDiff from "@/components/PlanDiff";
-import { computePlanDiff } from "@/lib/planDiff";
+import { computePlanDiff, toDiffEntries } from "@/lib/planDiff";
 import { WorkoutHoverProvider } from "@/components/WorkoutHoverContext";
 
 export default async function WorkoutDetailView({
@@ -39,13 +47,14 @@ export default async function WorkoutDetailView({
       where: { id },
       include: {
         logEntries: {
-          include: { item: true, container: true },
+          include: logEntryInclude,
           orderBy: { createdAt: "desc" },
         },
         containerInstances: {
           include: {
             container: true,
-            events: { include: { item: true } },
+            events: { include: { item: true } }, // FILL events: what was packed/filled
+            logEntries: { include: { item: true } }, // what was consumed from it
           },
           orderBy: { createdAt: "asc" },
         },
@@ -56,7 +65,7 @@ export default async function WorkoutDetailView({
           select: {
             id: true,
             name: true,
-            logEntries: { include: { item: true } },
+            logEntries: { include: logEntryInclude },
           },
         },
       },
@@ -88,76 +97,76 @@ export default async function WorkoutDetailView({
     : null;
   const nutritionMarkers: NutritionMarker[] = [];
 
-  for (const entry of workout.logEntries) {
-    const placement = resolveEventPlacement(routePoints, distances, {
-      distanceOffsetM: entry.distanceOffsetM,
-      timeOffsetSec: entry.timeOffsetSec,
-    });
-    if (!placement) continue;
+  function markerAt(
+    id: string,
+    offsets: { distanceOffsetM: number | null; timeOffsetSec: number | null },
+    rest: Pick<NutritionMarker, "category" | "subtype" | "label">
+  ): NutritionMarker | null {
+    const placement = resolveEventPlacement(routePoints, distances, offsets);
+    if (!placement) return null;
     const timeOffsetSec = paceCurve ? timeAtDistance(paceCurve, placement.distanceM) : null;
-    nutritionMarkers.push({
-      id: `log-${entry.id}`,
+    return {
+      id,
       lat: placement.lat,
       lon: placement.lon,
       distanceM: placement.distanceM,
       timeOffsetSec,
       clockTimeMs: timeOffsetSec != null && routeStartMs != null ? routeStartMs + timeOffsetSec * 1000 : null,
-      category: entry.item.category === "FOOD" ? "FOOD" : "HYDRATION",
-      subtype: entry.item.subtype,
-      label: `${entry.quantity !== 1 ? `${entry.quantity}× ` : ""}${entry.item.name}`,
-    });
+      ...rest,
+    };
   }
 
-  for (const instance of workout.containerInstances) {
-    for (const event of instance.events) {
-      const placement = resolveEventPlacement(routePoints, distances, {
-        distanceOffsetM: event.distanceOffsetM,
-        timeOffsetSec: event.timeOffsetSec,
-      });
-      if (!placement) continue;
-      const timeOffsetSec = paceCurve ? timeAtDistance(paceCurve, placement.distanceM) : null;
-      const clockTimeMs =
-        timeOffsetSec != null && routeStartMs != null ? routeStartMs + timeOffsetSec * 1000 : null;
-
-      if (event.type === "FILL" && instance.container.carryMode === "LIQUID" && event.item) {
-        nutritionMarkers.push({
-          id: `event-${event.id}`,
-          lat: placement.lat,
-          lon: placement.lon,
-          distanceM: placement.distanceM,
-          timeOffsetSec,
-          clockTimeMs,
-          category: "HYDRATION",
-          subtype: event.item.subtype,
-          label: `Filled ${instance.container.name} with ${event.quantity}× ${event.item.name}`,
-        });
-      } else if (event.type === "DRINK") {
-        nutritionMarkers.push({
-          id: `event-${event.id}`,
-          lat: placement.lat,
-          lon: placement.lon,
-          distanceM: placement.distanceM,
-          timeOffsetSec,
-          clockTimeMs,
+  // Everything consumed, whether or not it came from a container.
+  for (const entry of workout.logEntries) {
+    const source = entry.sourceInstance?.container.name;
+    const marker = entry.item
+      ? markerAt(`log-${entry.id}`, entry, {
+          category: entry.item.category === "FOOD" ? "FOOD" : "HYDRATION",
+          subtype: entry.item.subtype,
+          label: `${entry.quantity !== 1 ? `${entry.quantity}× ` : ""}${entry.item.name}${source ? ` from ${source}` : ""}`,
+        })
+      : markerAt(`log-${entry.id}`, entry, {
           category: "HYDRATION",
           subtype: "other",
-          label: `Drank ${Math.round(event.volumeMl ?? 0)}ml from ${instance.container.name}`,
+          label: `Drank ${formatVolume(entry.volumeMl ?? 0)} from ${source ?? "a container"}`,
         });
-      } else if (event.type === "EAT") {
-        nutritionMarkers.push({
-          id: `event-${event.id}`,
-          lat: placement.lat,
-          lon: placement.lon,
-          distanceM: placement.distanceM,
-          timeOffsetSec,
-          clockTimeMs,
-          category: "FOOD",
-          subtype: event.item?.subtype ?? "other",
-          label: `Ate ${event.quantity}× ${event.item?.name ?? "item"}`,
-        });
-      }
+    if (marker) nutritionMarkers.push(marker);
+  }
+
+  // Refilling a bottle mid-route (e.g. at an aid station) is worth seeing on the map.
+  for (const instance of workout.containerInstances) {
+    if (instance.container.carryMode !== "LIQUID") continue;
+    for (const fill of instance.events) {
+      if (!fill.item) continue;
+      const marker = markerAt(`fill-${fill.id}`, fill, {
+        category: "HYDRATION",
+        subtype: fill.item.subtype,
+        label: `Filled ${instance.container.name} with ${fill.quantity}× ${fill.item.name}`,
+      });
+      if (marker) nutritionMarkers.push(marker);
     }
   }
+
+  // What's left in each container by the end, offered first when logging.
+  const inventory = workout.containerInstances.flatMap((instance): InventoryOption[] => {
+    const ledger = buildContainerLedger(instance.events, instance.logEntries);
+    if (instance.container.carryMode === "LIQUID") {
+      const remainingMl = computeContainerState(ledger).currentVolumeMl;
+      return remainingMl > 0
+        ? [{ kind: "LIQUID" as const, instanceId: instance.id, containerName: instance.container.name, remainingMl }]
+        : [];
+    }
+    return computeSolidInventoryState(ledger)
+      .perItem.filter((i) => i.remaining > 0)
+      .map((i) => ({
+        kind: "SOLID" as const,
+        instanceId: instance.id,
+        containerName: instance.container.name,
+        itemId: i.itemId,
+        itemName: i.name,
+        remaining: i.remaining,
+      }));
+  });
 
   for (const aidStation of workout.aidStations) {
     const placement = resolveEventPlacement(routePoints, distances, {
@@ -192,7 +201,7 @@ export default async function WorkoutDetailView({
   );
 
   const planDiffRows = workout.basedOnPlan
-    ? computePlanDiff(workout.basedOnPlan.logEntries, workout.logEntries)
+    ? computePlanDiff(toDiffEntries(workout.basedOnPlan.logEntries), toDiffEntries(workout.logEntries))
     : null;
 
   return (
@@ -273,6 +282,7 @@ export default async function WorkoutDetailView({
             workoutDistanceM={workout.distanceM}
             paceCurve={paceCurve}
             items={items}
+            inventory={inventory}
             kind={kind}
           />
         </div>
@@ -287,6 +297,7 @@ export default async function WorkoutDetailView({
             workoutDistanceM={workout.distanceM}
             paceCurve={paceCurve}
             items={items}
+            inventory={inventory}
             entries={workout.logEntries}
             kind={kind}
           />

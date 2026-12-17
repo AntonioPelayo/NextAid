@@ -54,28 +54,42 @@ export async function PATCH(
   }
 
   if (parsed.data.basedOnPlanId) {
-    const plan = await prisma.workout.findUnique({
-      where: { id: parsed.data.basedOnPlanId },
-      select: {
-        kind: true,
-        aidStations: true,
-        logEntries: true,
-      },
-    });
+    const [plan, activity] = await Promise.all([
+      prisma.workout.findUnique({
+        where: { id: parsed.data.basedOnPlanId },
+        select: {
+          kind: true,
+          aidStations: true,
+          containerInstances: { include: { events: true } },
+        },
+      }),
+      prisma.workout.findUnique({
+        where: { id },
+        select: {
+          _count: { select: { aidStations: true, containerInstances: true } },
+        },
+      }),
+    ]);
     if (!plan || plan.kind !== "PLAN") {
       return NextResponse.json(
         { error: "basedOnPlanId must reference a plan" },
         { status: 400 }
       );
     }
+    if (!activity) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-    // Cloning is additive and one-shot per link action: it never touches
-    // the workout's existing aid stations/log entries, and the plan's own
-    // rows stay untouched too, so the plan remains a stable "planned"
-    // baseline to diff the (editable) clones against later.
+    // Linking imports the plan as a starting point, into empty sections
+    // only: aid stations if the activity has none, and the plan's containers
+    // with what was packed/filled in them if it has none. The user then edits
+    // that inventory to what they actually carried. Planned consumption is
+    // NOT copied: the plan's own log entries stay the "planned" baseline that
+    // the diff compares the activity's real log entries against.
+    const importAidStations = activity._count.aidStations === 0;
+    const importContainers = activity._count.containerInstances === 0;
+
     await prisma.$transaction([
       prisma.workout.update({ where: { id }, data: parsed.data }),
-      ...(plan.aidStations.length
+      ...(importAidStations && plan.aidStations.length
         ? [
             prisma.aidStation.createMany({
               data: plan.aidStations.map((a) => ({
@@ -91,20 +105,26 @@ export async function PATCH(
             }),
           ]
         : []),
-      ...(plan.logEntries.length
-        ? [
-            prisma.logEntry.createMany({
-              data: plan.logEntries.map((l) => ({
+      ...(importContainers
+        ? plan.containerInstances.map((instance) =>
+            prisma.containerInstance.create({
+              data: {
                 workoutId: id,
-                itemId: l.itemId,
-                containerId: l.containerId,
-                quantity: l.quantity,
-                timeOffsetSec: l.timeOffsetSec,
-                distanceOffsetM: l.distanceOffsetM,
-                notes: withImportedTag(l.notes),
-              })),
-            }),
-          ]
+                containerId: instance.containerId,
+                events: {
+                  create: instance.events.map((e) => ({
+                    type: e.type,
+                    itemId: e.itemId,
+                    quantity: e.quantity,
+                    volumeMl: e.volumeMl,
+                    timeOffsetSec: e.timeOffsetSec,
+                    distanceOffsetM: e.distanceOffsetM,
+                    notes: withImportedTag(e.notes),
+                  })),
+                },
+              },
+            })
+          )
         : []),
     ]);
 

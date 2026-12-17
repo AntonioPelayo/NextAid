@@ -1,6 +1,7 @@
 type DiffItem = {
   id: string;
   name: string;
+  unit: "servings" | "ml"; // how `quantity` is measured
 };
 
 type DiffEntry = {
@@ -92,5 +93,52 @@ export function computePlanDiff(
     const aOffset = offsetKey(a.planned ?? a.actual!);
     const bOffset = offsetKey(b.planned ?? b.actual!);
     return aOffset - bOffset;
+  });
+}
+
+type ConsumptionEntry = {
+  id: string;
+  itemId: string | null;
+  item: { id: string; name: string } | null;
+  sourceInstance: { container: { id: string; name: string } } | null;
+  quantity: number;
+  volumeMl: number | null;
+  timeOffsetSec: number | null;
+  distanceOffsetM: number | null;
+};
+
+/**
+ * Normalizes log entries (from a plan or an activity) into diffable entries.
+ * Items match by item, whether or not they came from a container, so "a gel
+ * from the belt" in the plan matches "a gel" logged without one. Sips match
+ * by container *definition* (the plan and the activity each have their own
+ * instance of the same flask), compared by volume.
+ */
+export function toDiffEntries(entries: ConsumptionEntry[]): DiffEntry[] {
+  return entries.flatMap((e): DiffEntry[] => {
+    const offsets = { timeOffsetSec: e.timeOffsetSec, distanceOffsetM: e.distanceOffsetM };
+    if (e.item && e.itemId) {
+      return [
+        {
+          id: e.id,
+          itemId: e.itemId,
+          item: { id: e.item.id, name: e.item.name, unit: "servings" },
+          quantity: e.quantity,
+          ...offsets,
+        },
+      ];
+    }
+    const container = e.sourceInstance?.container;
+    if (!container) return []; // a sip whose container was removed: nothing to compare
+    const key = `drink:${container.id}`;
+    return [
+      {
+        id: e.id,
+        itemId: key,
+        item: { id: key, name: `Drink from ${container.name}`, unit: "ml" },
+        quantity: e.volumeMl ?? 0,
+        ...offsets,
+      },
+    ];
   });
 }

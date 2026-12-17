@@ -1,4 +1,4 @@
-import { computeContainerState, computeSolidInventoryState, type ContainerEventInput } from "@/lib/containerMath";
+import { buildContainerLedger, computeContainerState, type ContainerFillInput } from "@/lib/containerMath";
 import { distanceAtTime, timeAtDistance, type PaceCurvePoint } from "@/lib/routeGeo";
 
 export type FuelingTotals = {
@@ -28,12 +28,12 @@ export type FuelingSummaryResult = {
   totals: FuelingTotals;
   perHour: FuelingTotals;
   perMile: FuelingTotals;
-  // Liquid intake (direct hydration entries, container fills/drinks) — sipping
-  // is gradual, so this is meant to be rendered as a smooth ramp between
+  // Liquid intake (hydration entries, sips from containers) — sipping is
+  // gradual, so this is meant to be rendered as a smooth ramp between
   // fill/drink points rather than instant jumps.
   continuous: FuelingStreamPoint[];
-  // Food intake (direct food entries, container eats) — eating happens at a
-  // moment in time, so this is meant to be rendered as instant steps.
+  // Food intake (food entries, sourced or not) — eating happens at a moment
+  // in time, so this is meant to be rendered as instant steps.
   discrete: FuelingStreamPoint[];
 };
 
@@ -49,26 +49,32 @@ type LogEntryItem = {
   caffeineMg: number | null;
 };
 
+// The single consumption record. `item` is null only for a sip from a LIQUID
+// source container, whose nutrition comes from that container's mix.
 export type FuelingLogEntry = {
   id: string;
-  item: LogEntryItem;
+  itemId: string | null;
+  item: LogEntryItem | null;
+  sourceInstanceId: string | null;
   quantity: number;
+  volumeMl: number | null;
   timeOffsetSec: number | null;
   distanceOffsetM: number | null;
   createdAt: string | Date;
 };
 
 export type FuelingContainerInstance = {
+  id: string;
   container: { carryMode: "LIQUID" | "SOLID" | null };
-  events: (ContainerEventInput & { notes?: string | null })[];
+  events: ContainerFillInput[]; // FILL events only
 };
 
 const ZERO_TOTALS: FuelingTotals = { calories: 0, carbsG: 0, sodiumMg: 0, caffeineMg: 0, waterMl: 0 };
 
-function waterMlFromDirectEntry(entry: FuelingLogEntry): number {
-  if (entry.item.category !== "HYDRATION") return 0;
-  if (entry.item.servingUnit?.toLowerCase() !== "ml" || entry.item.servingSize == null) return 0;
-  return entry.item.servingSize * entry.quantity;
+function waterMlFromItemEntry(item: LogEntryItem, quantity: number): number {
+  if (item.category !== "HYDRATION") return 0;
+  if (item.servingUnit?.toLowerCase() !== "ml" || item.servingSize == null) return 0;
+  return item.servingSize * quantity;
 }
 
 function addInto(target: FuelingTotals, source: FuelingTotals): void {
@@ -89,71 +95,64 @@ export function computeFuelingSummary(
   const continuousRaw: RawFuelingPoint[] = [];
   const discreteRaw: RawFuelingPoint[] = [];
 
+  // Sips from a LIQUID container get their nutrition from the mix in it at
+  // that moment (fills blended by volume), so compute each liquid
+  // container's ledger once and look sips up by log entry id.
+  const sipNutrition = new Map<string, ReturnType<typeof computeContainerState>["drinkConsumption"][number]>();
+  for (const instance of containerInstances) {
+    if (instance.container.carryMode !== "LIQUID") continue;
+
+    // FILL events don't themselves consume anything, but they anchor where
+    // gradual sipping can start from. Without them, a smooth ramp would
+    // wrongly assume drinking began at the workout start (or whatever
+    // unrelated event happened to precede it) instead of when the bottle
+    // was actually filled.
+    for (const fill of instance.events) {
+      continuousRaw.push({
+        id: `fill-${fill.id}`,
+        timeOffsetSec: fill.timeOffsetSec,
+        distanceOffsetM: fill.distanceOffsetM,
+        ...ZERO_TOTALS,
+      });
+    }
+
+    const sips = logEntries.filter((e) => e.sourceInstanceId === instance.id && e.item == null);
+    const state = computeContainerState(buildContainerLedger(instance.events, sips));
+    for (const sip of state.drinkConsumption) sipNutrition.set(sip.eventId, sip);
+  }
+
   for (const entry of logEntries) {
-    if (entry.item.category === "CONTAINER") continue;
-    const item = entry.item;
-    const point: RawFuelingPoint = {
+    const base = {
       id: `log-${entry.id}`,
       timeOffsetSec: entry.timeOffsetSec,
       distanceOffsetM: entry.distanceOffsetM,
+    };
+
+    if (entry.item == null) {
+      const sip = sipNutrition.get(entry.id);
+      if (!sip) continue; // source container gone or not LIQUID: nothing to attribute
+      continuousRaw.push({
+        ...base,
+        calories: sip.calories,
+        carbsG: sip.carbsG,
+        sodiumMg: sip.sodiumMg,
+        caffeineMg: sip.caffeineMg,
+        waterMl: sip.volumeMl,
+      });
+      continue;
+    }
+
+    const item = entry.item;
+    if (item.category === "CONTAINER") continue;
+    const point: RawFuelingPoint = {
+      ...base,
       calories: (item.calories ?? 0) * entry.quantity,
       carbsG: (item.carbsG ?? 0) * entry.quantity,
       sodiumMg: (item.sodiumMg ?? 0) * entry.quantity,
       caffeineMg: (item.caffeineMg ?? 0) * entry.quantity,
-      waterMl: waterMlFromDirectEntry(entry),
+      waterMl: waterMlFromItemEntry(item, entry.quantity),
     };
     (item.category === "HYDRATION" ? continuousRaw : discreteRaw).push(point);
-  }
-
-  for (const instance of containerInstances) {
-    const eventsById = new Map(instance.events.map((e) => [e.id, e]));
-
-    if (instance.container.carryMode === "LIQUID") {
-      // FILL events don't themselves consume anything, but they anchor where
-      // gradual sipping can start from. Without them, a smooth ramp would
-      // wrongly assume drinking began at the workout start (or whatever
-      // unrelated event happened to precede it) instead of when the bottle
-      // was actually filled.
-      for (const event of instance.events) {
-        if (event.type !== "FILL") continue;
-        continuousRaw.push({
-          id: `fill-${event.id}`,
-          timeOffsetSec: event.timeOffsetSec,
-          distanceOffsetM: event.distanceOffsetM,
-          ...ZERO_TOTALS,
-        });
-      }
-
-      const state = computeContainerState(instance.events);
-      for (const drink of state.drinkConsumption) {
-        const event = eventsById.get(drink.eventId);
-        continuousRaw.push({
-          id: `event-${drink.eventId}`,
-          timeOffsetSec: event?.timeOffsetSec ?? null,
-          distanceOffsetM: event?.distanceOffsetM ?? null,
-          calories: drink.calories,
-          carbsG: drink.carbsG,
-          sodiumMg: drink.sodiumMg,
-          caffeineMg: drink.caffeineMg,
-          waterMl: drink.volumeMl,
-        });
-      }
-    } else if (instance.container.carryMode === "SOLID") {
-      const state = computeSolidInventoryState(instance.events);
-      for (const eat of state.eatConsumption) {
-        const event = eventsById.get(eat.eventId);
-        discreteRaw.push({
-          id: `event-${eat.eventId}`,
-          timeOffsetSec: event?.timeOffsetSec ?? null,
-          distanceOffsetM: event?.distanceOffsetM ?? null,
-          calories: eat.calories,
-          carbsG: eat.carbsG,
-          sodiumMg: eat.sodiumMg,
-          caffeineMg: eat.caffeineMg,
-          waterMl: 0,
-        });
-      }
-    }
   }
 
   // Resolve whichever offset is missing from the route's real pace curve

@@ -78,29 +78,36 @@ model NutritionItem {
   notes               String?
   createdAt           DateTime            @default(now())
   logEntries          LogEntry[]          @relation("LogEntryItem")
-  containedInLogs     LogEntry[]          @relation("LogEntryContainer")
   containerInstances  ContainerInstance[] @relation("ContainerInstanceContainer")
   containerFillEvents ContainerEvent[]    @relation("ContainerEventItem")
 }
 
+// The single record of something consumed during a workout. Optionally sourced
+// from one of the workout's containers, in which case it deducts from that
+// container's inventory. Exactly one of these identifies what was consumed:
+//   - itemId (+ quantity in servings): a food/hydration item, sourced or not
+//   - sourceInstanceId + volumeMl (itemId null): a sip from a LIQUID container,
+//     whose nutrition comes from the container's mix concentration
 model LogEntry {
-  id              String         @id @default(cuid())
-  workout         Workout        @relation(fields: [workoutId], references: [id], onDelete: Cascade)
-  workoutId       String
-  item            NutritionItem  @relation("LogEntryItem", fields: [itemId], references: [id], onDelete: Cascade)
-  itemId          String
-  container       NutritionItem? @relation("LogEntryContainer", fields: [containerId], references: [id], onDelete: SetNull)
-  containerId     String?
-  quantity        Float          @default(1) // multiple of the item's serving size, e.g. 0.5 for half a bar
-  timeOffsetSec   Int?
-  distanceOffsetM Float?
-  rating          Int? // 1-5, how it went
-  notes           String?
-  createdAt       DateTime       @default(now())
+  id               String             @id @default(cuid())
+  workout          Workout            @relation(fields: [workoutId], references: [id], onDelete: Cascade)
+  workoutId        String
+  item             NutritionItem?     @relation("LogEntryItem", fields: [itemId], references: [id], onDelete: Cascade)
+  itemId           String?
+  sourceInstance   ContainerInstance? @relation(fields: [sourceInstanceId], references: [id], onDelete: SetNull)
+  sourceInstanceId String?
+  quantity         Float              @default(1) // multiple of the item's serving size, e.g. 0.5 for half a bar; unused for liquid-from-container entries
+  volumeMl         Float? // liquid consumed from a LIQUID source container
+  timeOffsetSec    Int?
+  distanceOffsetM  Float?
+  rating           Int? // 1-5, how it went
+  notes            String?
+  createdAt        DateTime           @default(now())
 }
 
 // One instance of a physical container (e.g. "Soft Flask") in use during a
-// single workout. Its contents over time are derived from its FILL/DRINK events.
+// single workout. It holds inventory only: FILL events add to it, and
+// LogEntries sourced from it consume from it.
 // One container definition can only be added to a workout once — a physical
 // bottle/vest is a single identifiable object, so "two of the same container"
 // in one activity isn't meaningful (log multiple fills/drinks on the one
@@ -113,14 +120,15 @@ model ContainerInstance {
   containerId String
   createdAt   DateTime         @default(now())
   events      ContainerEvent[]
+  logEntries  LogEntry[]
 
   @@unique([workoutId, containerId])
 }
 
+// Consumption (drinking/eating) is recorded as LogEntries sourced from the
+// container, not as container events.
 enum ContainerEventType {
   FILL // add liquid (LIQUID containers) or pack items (SOLID containers)
-  DRINK // consume liquid; LIQUID containers only
-  EAT // consume a packed item; SOLID containers only
 }
 
 model ContainerEvent {
@@ -129,9 +137,9 @@ model ContainerEvent {
   instanceId      String
   type            ContainerEventType
   item            NutritionItem?     @relation("ContainerEventItem", fields: [itemId], references: [id], onDelete: SetNull)
-  itemId          String? // what was added/eaten; used by FILL and EAT, unused for DRINK
-  quantity        Float? // servings of item added/eaten; FILL and EAT only
-  volumeMl        Float? // volume added or consumed; LIQUID containers only (FILL/DRINK)
+  itemId          String? // what was added: drink mix in a LIQUID container, packed item in a SOLID one
+  quantity        Float? // servings of item added
+  volumeMl        Float? // volume added; LIQUID containers only
   timeOffsetSec   Int?
   distanceOffsetM Float?
   notes           String?

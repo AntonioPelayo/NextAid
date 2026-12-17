@@ -8,6 +8,7 @@ import TimeDistanceFields, {
   toTimeOffsetSec,
 } from "@/components/TimeDistanceFields";
 import type { PaceCurvePoint } from "@/lib/routeGeo";
+import { formatVolume } from "@/lib/format";
 
 type NutritionItem = {
   id: string;
@@ -18,11 +19,26 @@ type NutritionItem = {
   servingUnit: string | null;
 };
 
+// What's currently in this workout's containers, offered first in the picker
+// so logging pulls from packed inventory. Picking one sources the entry from
+// that container (and deducts from it); picking from "All items" doesn't.
+export type InventoryOption =
+  | {
+      kind: "SOLID";
+      instanceId: string;
+      containerName: string;
+      itemId: string;
+      itemName: string;
+      remaining: number;
+    }
+  | { kind: "LIQUID"; instanceId: string; containerName: string; remainingMl: number };
+
 type LogEntry = {
   id: string;
-  itemId: string;
-  containerId: string | null;
+  itemId: string | null;
+  sourceInstanceId: string | null;
   quantity: number;
+  volumeMl: number | null;
   timeOffsetSec: number | null;
   distanceOffsetM: number | null;
   rating: number | null;
@@ -41,6 +57,7 @@ export default function LogEntryForm({
   workoutDistanceM,
   paceCurve = null,
   items,
+  inventory = [],
   entry,
   onDone,
   kind,
@@ -50,6 +67,7 @@ export default function LogEntryForm({
   workoutDistanceM: number;
   paceCurve?: PaceCurvePoint[] | null;
   items: NutritionItem[];
+  inventory?: InventoryOption[];
   entry?: LogEntry;
   onDone?: () => void;
   kind: "ACTIVITY" | "PLAN";
@@ -61,10 +79,6 @@ export default function LogEntryForm({
     () => items.filter((i) => i.category !== "CONTAINER"),
     [items]
   );
-  const containers = useMemo(
-    () => items.filter((i) => i.category === "CONTAINER"),
-    [items]
-  );
 
   const initialHours = entry?.timeOffsetSec != null ? Math.floor(entry.timeOffsetSec / 3600) : "";
   const initialMinutes =
@@ -73,9 +87,10 @@ export default function LogEntryForm({
   const initialDistance =
     entry?.distanceOffsetM != null ? (entry.distanceOffsetM / 1609.344).toFixed(2) : "";
 
-  const [itemId, setItemId] = useState(entry?.itemId ?? loggableItems[0]?.id ?? "");
-  const [containerId, setContainerId] = useState(entry?.containerId ?? "");
+  const defaultChoice = inventory[0] ? choiceFor(inventory[0]) : loggableItems[0] ? `item:${loggableItems[0].id}` : "";
+  const [choice, setChoice] = useState(entry ? choiceForEntry(entry) : defaultChoice);
   const [quantity, setQuantity] = useState(entry?.quantity?.toString() ?? "1");
+  const [volumeMl, setVolumeMl] = useState(entry?.volumeMl?.toString() ?? "");
   const [hours, setHours] = useState(initialHours === "" ? "" : String(initialHours));
   const [minutes, setMinutes] = useState(initialMinutes === "" ? "" : String(initialMinutes));
   const [seconds, setSeconds] = useState(initialSeconds === "" ? "" : String(initialSeconds));
@@ -85,9 +100,20 @@ export default function LogEntryForm({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const selectedInventory = inventory.find((o) => choiceFor(o) === choice) ?? null;
+  const sourceInstanceId = choice.startsWith("inv:") ? choice.split(":")[2] : null;
+  const isLiquidSource = choice.startsWith("inv:liquid:");
+  const itemId = choice.startsWith("item:")
+    ? choice.slice("item:".length)
+    : choice.startsWith("inv:solid:")
+    ? choice.split(":")[3]
+    : null;
   const selectedItem = loggableItems.find((i) => i.id === itemId);
+  // When editing, the entry's own source may be used up (it's what used it
+  // up), so keep its option in the list even if it isn't in inventory.
+  const editingSourceMissing = Boolean(entry && sourceInstanceId && !selectedInventory);
 
-  if (loggableItems.length === 0) {
+  if (loggableItems.length === 0 && inventory.length === 0) {
     return (
       <p className="text-sm text-black/50 dark:text-white/50">
         Define nutrition items on the{" "}
@@ -118,11 +144,17 @@ export default function LogEntryForm({
         {
           method: isEditing ? "PATCH" : "POST",
           headers: { "Content-Type": "application/json" },
+          // PATCH clears with null; POST omits what doesn't apply.
           body: JSON.stringify({
             workoutId: isEditing ? undefined : workoutId,
-            itemId,
-            containerId: containerId || undefined,
+            itemId: itemId ?? (isEditing ? null : undefined),
+            sourceInstanceId: sourceInstanceId ?? (isEditing ? null : undefined),
             quantity: quantity ? parseFloat(quantity) : 1,
+            volumeMl: isLiquidSource
+              ? parseFloat(volumeMl || "0")
+              : isEditing
+              ? null
+              : undefined,
             timeOffsetSec,
             distanceOffsetM,
             rating: isPlan ? undefined : rating,
@@ -132,14 +164,20 @@ export default function LogEntryForm({
       );
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        throw new Error(body.error ? JSON.stringify(body.error) : "Failed to save entry");
+        throw new Error(
+          typeof body.error === "string"
+            ? body.error
+            : body.error
+            ? JSON.stringify(body.error)
+            : "Failed to save entry"
+        );
       }
 
       if (isEditing) {
         onDone?.();
       } else {
         setQuantity("1");
-        setContainerId("");
+        setVolumeMl("");
         setHours("");
         setMinutes("");
         setSeconds("");
@@ -164,60 +202,92 @@ export default function LogEntryForm({
       <div>
         <label className={labelClass}>Item</label>
         <select
-          value={itemId}
-          onChange={(e) => setItemId(e.target.value)}
+          value={choice}
+          onChange={(e) => setChoice(e.target.value)}
           className={inputClass}
         >
-          {loggableItems.map((item) => (
-            <option key={item.id} value={item.id}>
-              [{CATEGORY_LABEL[item.category]}] {item.name}
-            </option>
-          ))}
+          {(inventory.length > 0 || editingSourceMissing) && (
+            <optgroup label="In your containers">
+              {inventory.map((o) => (
+                <option key={choiceFor(o)} value={choiceFor(o)}>
+                  {o.kind === "SOLID"
+                    ? `${o.itemName} from ${o.containerName} (${o.remaining} left)`
+                    : `Drink from ${o.containerName} (${formatVolume(o.remainingMl)} left)`}
+                </option>
+              ))}
+              {editingSourceMissing && (
+                <option value={choice}>
+                  {isLiquidSource
+                    ? "Drink from container"
+                    : `${selectedItem?.name ?? "Item"} from container`}
+                </option>
+              )}
+            </optgroup>
+          )}
+          <optgroup label={inventory.length > 0 ? "All items (not from a container)" : "Items"}>
+            {loggableItems.map((item) => (
+              <option key={item.id} value={`item:${item.id}`}>
+                [{CATEGORY_LABEL[item.category]}] {item.name}
+              </option>
+            ))}
+          </optgroup>
         </select>
       </div>
 
       <div className="grid grid-cols-2 gap-3">
-        <div>
-          <label className={labelClass}>
-            Quantity
-            {selectedItem?.servingUnit
-              ? ` (${selectedItem.servingUnit}s)`
-              : selectedItem?.servingSize
-              ? " (servings)"
-              : ""}
-          </label>
-          <input
-            type="number"
-            min={0}
-            step="any"
-            value={quantity}
-            onChange={(e) => setQuantity(e.target.value)}
-            placeholder="e.g. 0.5"
-            className={inputClass}
-          />
-          {selectedItem?.servingSize != null && (
-            <p className="mt-1 text-xs text-black/40 dark:text-white/40">
-              1 serving = {selectedItem.servingSize} {selectedItem.servingUnit ?? ""}
-            </p>
-          )}
-        </div>
-
-        {selectedItem?.category === "HYDRATION" && containers.length > 0 && (
+        {isLiquidSource ? (
           <div>
-            <label className={labelClass}>Container</label>
-            <select
-              value={containerId}
-              onChange={(e) => setContainerId(e.target.value)}
+            <label className={labelClass}>Volume drunk (ml)</label>
+            <div className="flex gap-2 items-start">
+              <input
+                type="number"
+                min={0}
+                step="any"
+                required
+                value={volumeMl}
+                onChange={(e) => setVolumeMl(e.target.value)}
+                className={inputClass}
+              />
+              {selectedInventory?.kind === "LIQUID" && (
+                <button
+                  type="button"
+                  onClick={() => setVolumeMl(String(Math.round(selectedInventory.remainingMl)))}
+                  className="mt-1 shrink-0 text-xs rounded-md border border-black/15 dark:border-white/20 px-2 py-2"
+                >
+                  Max
+                </button>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div>
+            <label className={labelClass}>
+              Quantity
+              {selectedItem?.servingUnit
+                ? ` (${selectedItem.servingUnit}s)`
+                : selectedItem?.servingSize
+                ? " (servings)"
+                : ""}
+            </label>
+            <input
+              type="number"
+              min={0}
+              step="any"
+              value={quantity}
+              onChange={(e) => setQuantity(e.target.value)}
+              placeholder="e.g. 0.5"
               className={inputClass}
-            >
-              <option value="">None</option>
-              {containers.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                  {c.servingSize != null ? ` (${c.servingSize} ${c.servingUnit ?? ""})` : ""}
-                </option>
-              ))}
-            </select>
+            />
+            {selectedItem?.servingSize != null && (
+              <p className="mt-1 text-xs text-black/40 dark:text-white/40">
+                1 serving = {selectedItem.servingSize} {selectedItem.servingUnit ?? ""}
+              </p>
+            )}
+            {selectedInventory?.kind === "SOLID" && (
+              <p className="mt-1 text-xs text-black/40 dark:text-white/40">
+                {selectedInventory.remaining} left in {selectedInventory.containerName}
+              </p>
+            )}
           </div>
         )}
       </div>
@@ -288,4 +358,16 @@ export default function LogEntryForm({
       </div>
     </form>
   );
+}
+
+function choiceFor(option: InventoryOption): string {
+  return option.kind === "SOLID"
+    ? `inv:solid:${option.instanceId}:${option.itemId}`
+    : `inv:liquid:${option.instanceId}`;
+}
+
+function choiceForEntry(entry: LogEntry): string {
+  if (entry.sourceInstanceId && entry.itemId == null) return `inv:liquid:${entry.sourceInstanceId}`;
+  if (entry.sourceInstanceId) return `inv:solid:${entry.sourceInstanceId}:${entry.itemId}`;
+  return `item:${entry.itemId}`;
 }

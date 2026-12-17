@@ -4,7 +4,8 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Pencil } from "lucide-react";
 import { formatOffset } from "@/lib/format";
-import LogEntryForm from "@/components/LogEntryForm";
+import LogEntryForm, { type InventoryOption } from "@/components/LogEntryForm";
+import { formatVolume } from "@/lib/format";
 import type { PaceCurvePoint } from "@/lib/routeGeo";
 
 type Category = "FOOD" | "HYDRATION" | "CONTAINER";
@@ -21,16 +22,24 @@ type NutritionItem = {
 
 type LogEntry = {
   id: string;
-  itemId: string;
-  containerId: string | null;
+  itemId: string | null;
+  sourceInstanceId: string | null;
   quantity: number;
+  volumeMl: number | null;
   timeOffsetSec: number | null;
   distanceOffsetM: number | null;
   rating: number | null;
   notes: string | null;
-  item: NutritionItem;
-  container: NutritionItem | null;
+  item: NutritionItem | null; // null: a sip of a LIQUID source container's mix
+  sourceInstance: { container: { name: string } } | null;
 };
+
+function describeEntry(entry: LogEntry): string {
+  const source = entry.sourceInstance?.container.name;
+  if (!entry.item) return `Drank ${formatVolume(entry.volumeMl ?? 0)} from ${source ?? "a container"}`;
+  const qty = entry.quantity !== 1 ? `${entry.quantity}× ` : "";
+  return `${qty}${entry.item.name}${source ? ` from ${source}` : ""}`;
+}
 
 function LogEntryRow({
   workoutId,
@@ -38,6 +47,7 @@ function LogEntryRow({
   workoutDistanceM,
   paceCurve,
   items,
+  inventory,
   entry,
   kind,
 }: {
@@ -46,6 +56,7 @@ function LogEntryRow({
   workoutDistanceM: number;
   paceCurve: PaceCurvePoint[] | null;
   items: NutritionItem[];
+  inventory: InventoryOption[];
   entry: LogEntry;
   kind: "ACTIVITY" | "PLAN";
 }) {
@@ -66,6 +77,7 @@ function LogEntryRow({
           workoutDistanceM={workoutDistanceM}
           paceCurve={paceCurve}
           items={items}
+          inventory={inventory}
           entry={entry}
           onDone={() => setIsEditing(false)}
           kind={kind}
@@ -77,11 +89,7 @@ function LogEntryRow({
   return (
     <li className="rounded-md border border-black/10 dark:border-white/10 px-3 py-2 text-sm">
       <div className="flex items-center justify-between gap-2">
-        <span className="font-medium">
-          {entry.quantity !== 1 ? `${entry.quantity}× ` : ""}
-          {entry.item.name}
-          {entry.container ? ` (${entry.container.name})` : ""}
-        </span>
+        <span className="font-medium">{describeEntry(entry)}</span>
         <div className="flex items-center gap-2 shrink-0">
           {kind === "ACTIVITY" && (
             <span className="text-black/50 dark:text-white/50">
@@ -106,7 +114,7 @@ function LogEntryRow({
       </div>
       <div className="text-black/50 dark:text-white/50">
         {formatOffset(entry.timeOffsetSec, entry.distanceOffsetM)}
-        {entry.item.calories != null &&
+        {entry.item?.calories != null &&
           ` · ${Math.round(entry.item.calories * entry.quantity)} cal`}
       </div>
       {entry.notes && <p className="mt-1">{entry.notes}</p>}
@@ -120,6 +128,7 @@ export default function LogEntriesList({
   workoutDistanceM,
   paceCurve = null,
   items,
+  inventory = [],
   entries,
   kind,
 }: {
@@ -128,6 +137,7 @@ export default function LogEntriesList({
   workoutDistanceM: number;
   paceCurve?: PaceCurvePoint[] | null;
   items: NutritionItem[];
+  inventory?: InventoryOption[];
   entries: LogEntry[];
   kind: "ACTIVITY" | "PLAN";
 }) {
@@ -149,6 +159,7 @@ export default function LogEntriesList({
           workoutDistanceM={workoutDistanceM}
           paceCurve={paceCurve}
           items={items}
+          inventory={inventory}
           entry={entry}
           kind={kind}
         />

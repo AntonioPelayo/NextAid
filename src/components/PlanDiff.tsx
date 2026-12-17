@@ -1,4 +1,4 @@
-import { formatOffset } from "@/lib/format";
+import { formatOffset, formatVolume } from "@/lib/format";
 import type { PlanDiffRow } from "@/lib/planDiff";
 
 const STATUS_LABEL: Record<PlanDiffRow["status"], string> = {
@@ -12,6 +12,10 @@ const STATUS_CLASS: Record<PlanDiffRow["status"], string> = {
   missed: "text-red-600",
   extra: "text-amber-600",
 };
+
+function amount(unit: PlanDiffRow["item"]["unit"], quantity: number): string {
+  return unit === "ml" ? formatVolume(quantity) : `${quantity}×`;
+}
 
 export default function PlanDiff({ rows, planName }: { rows: PlanDiffRow[]; planName: string }) {
   if (rows.length === 0) {
@@ -43,7 +47,7 @@ export default function PlanDiff({ rows, planName }: { rows: PlanDiffRow[]; plan
               <td className="py-1.5 pr-3">{row.item.name}</td>
               <td className="py-1.5 pr-3 text-black/60 dark:text-white/60">
                 {row.planned
-                  ? `${row.planned.quantity}× · ${formatOffset(
+                  ? `${amount(row.item.unit, row.planned.quantity)} · ${formatOffset(
                       row.planned.timeOffsetSec,
                       row.planned.distanceOffsetM
                     )}`
@@ -51,7 +55,7 @@ export default function PlanDiff({ rows, planName }: { rows: PlanDiffRow[]; plan
               </td>
               <td className="py-1.5 pr-3 text-black/60 dark:text-white/60">
                 {row.actual
-                  ? `${row.actual.quantity}× · ${formatOffset(
+                  ? `${amount(row.item.unit, row.actual.quantity)} · ${formatOffset(
                       row.actual.timeOffsetSec,
                       row.actual.distanceOffsetM
                     )}`
@@ -59,7 +63,11 @@ export default function PlanDiff({ rows, planName }: { rows: PlanDiffRow[]; plan
               </td>
               <td className="py-1.5 pr-3 text-black/60 dark:text-white/60">
                 {row.quantityDelta != null
-                  ? `${row.quantityDelta > 0 ? "+" : ""}${row.quantityDelta}`
+                  ? `${row.quantityDelta > 0 ? "+" : row.quantityDelta < 0 ? "−" : ""}${
+                      row.item.unit === "ml"
+                        ? formatVolume(Math.abs(row.quantityDelta))
+                        : Math.abs(row.quantityDelta)
+                    }`
                   : "—"}
               </td>
               <td className={`py-1.5 ${STATUS_CLASS[row.status]}`}>

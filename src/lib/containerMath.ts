@@ -9,7 +9,13 @@ type ContainerEventItem = {
   caffeineMg: number | null;
 };
 
-export type ContainerEventInput = {
+/**
+ * One step in a container's inventory history. FILL steps come from the
+ * container's own ContainerEvents; DRINK/EAT steps come from LogEntries
+ * sourced from the container (see buildContainerLedger). `id` is the id of
+ * the underlying ContainerEvent or LogEntry.
+ */
+export type ContainerLedgerEvent = {
   id: string;
   type: "FILL" | "DRINK" | "EAT";
   itemId?: string | null;
@@ -20,6 +26,29 @@ export type ContainerEventInput = {
   createdAt: string | Date;
   item: ContainerEventItem | null;
 };
+
+/** A container's FILL event (adds liquid, or packs items). */
+export type ContainerFillInput = Omit<ContainerLedgerEvent, "type">;
+
+/**
+ * A LogEntry sourced from the container. From a LIQUID container it is a
+ * volume of the mix (itemId null, volumeMl set); from a SOLID container it is
+ * servings of a packed item (itemId set).
+ */
+export type SourcedConsumptionInput = Omit<ContainerLedgerEvent, "type">;
+
+export function buildContainerLedger(
+  fills: ContainerFillInput[],
+  consumptions: SourcedConsumptionInput[]
+): ContainerLedgerEvent[] {
+  return [
+    ...fills.map((f) => ({ ...f, type: "FILL" as const })),
+    ...consumptions.map((c) => ({
+      ...c,
+      type: c.itemId != null || c.item != null ? ("EAT" as const) : ("DRINK" as const),
+    })),
+  ];
+}
 
 export type Concentration = {
   caloriesPerMl: number;
@@ -56,12 +85,12 @@ export class InsufficientQuantityError extends Error {
   }
 }
 
-function eventTimeKey(e: ContainerEventInput): number {
+function eventTimeKey(e: ContainerLedgerEvent): number {
   if (e.timeOffsetSec != null) return e.timeOffsetSec;
   return new Date(e.createdAt).getTime() / 1000;
 }
 
-function concentrationOf(fill: ContainerEventInput): Concentration {
+function concentrationOf(fill: ContainerLedgerEvent): Concentration {
   const servings = fill.quantity ?? 0;
   const item = fill.item;
   const fillVolumeMl = fill.volumeMl ?? 0;
@@ -110,12 +139,12 @@ function blend(
 
 /**
  * Derives running volume and consumed macros for a LIQUID container instance
- * from its ordered fill/drink events. Concentration is tracked as a volume-
+ * from its ordered ledger (fills + sourced drinks). Concentration is a volume-
  * weighted blend across fills, so topping off a partially-full container with
  * plain water correctly dilutes (rather than discards) whatever's left in it.
  */
 export function computeContainerState(
-  events: ContainerEventInput[],
+  events: ContainerLedgerEvent[],
   options?: { strict?: boolean }
 ): ContainerState {
   const sorted = [...events]
@@ -210,12 +239,12 @@ export type SolidInventoryState = {
 
 /**
  * Derives packed/eaten/remaining counts and consumed macros for a SOLID
- * container instance (e.g. a vest or belt) from its ordered pack/eat events.
+ * container instance (e.g. a vest or belt) from its ordered ledger (packs + sourced eats).
  * Each packed unit is a whole item, so no blending is needed — macros come
  * directly from the eaten item's own per-serving values.
  */
 export function computeSolidInventoryState(
-  events: ContainerEventInput[],
+  events: ContainerLedgerEvent[],
   options?: { strict?: boolean }
 ): SolidInventoryState {
   const sorted = [...events]

@@ -18,7 +18,7 @@ export async function POST(req: NextRequest) {
   try {
     const instance = await prisma.containerInstance.create({
       data: parsed.data,
-      include: { container: true, events: { include: { item: true } } },
+      include: { container: true, events: { include: { item: true } }, logEntries: { include: { item: true } } },
     });
     return NextResponse.json(instance, { status: 201 });
   } catch (err) {

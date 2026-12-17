@@ -4,9 +4,11 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Pencil } from "lucide-react";
 import {
+  buildContainerLedger,
   computeContainerState,
   computeSolidInventoryState,
-  type ContainerEventInput,
+  type ContainerFillInput,
+  type ContainerLedgerEvent,
 } from "@/lib/containerMath";
 import { formatOffset, formatVolume } from "@/lib/format";
 import TimeDistanceFields, {
@@ -31,11 +33,35 @@ type NutritionItemLite = {
   caffeineMg: number | null;
 };
 
+type WithNotes<T> = T & { notes: string | null };
+
+// A container's inventory history: its FILL events plus the workout's log
+// entries sourced from it (sips from a LIQUID container, eats from a SOLID one).
 type ContainerInstance = {
   id: string;
   container: NutritionItemLite;
-  events: (ContainerEventInput & { notes: string | null })[];
+  events: WithNotes<ContainerFillInput>[];
+  logEntries: WithNotes<ContainerFillInput>[];
 };
+
+type LedgerRow = WithNotes<ContainerLedgerEvent>;
+
+function ledgerOf(instance: ContainerInstance): LedgerRow[] {
+  return buildContainerLedger(instance.events, instance.logEntries) as LedgerRow[];
+}
+
+// Fills live on the container; drinking/eating are log entries sourced from it.
+function endpointFor(type: ContainerLedgerEvent["type"]): string {
+  return type === "FILL" ? "/api/container-events" : "/api/log-entries";
+}
+
+function sortNewestFirst(rows: LedgerRow[]): LedgerRow[] {
+  return [...rows].sort((a, b) => {
+    const ak = a.timeOffsetSec ?? new Date(a.createdAt).getTime() / 1000;
+    const bk = b.timeOffsetSec ?? new Date(b.createdAt).getTime() / 1000;
+    return bk - ak;
+  });
+}
 
 function AddContainerForm({
   workoutId,
@@ -136,6 +162,7 @@ function AddContainerForm({
 }
 
 function LiquidEventForm({
+  workoutId,
   instanceId,
   hydrationItems,
   type,
@@ -146,6 +173,7 @@ function LiquidEventForm({
   event,
   onDone,
 }: {
+  workoutId: string;
   instanceId: string;
   hydrationItems: NutritionItemLite[];
   type: "FILL" | "DRINK";
@@ -153,7 +181,7 @@ function LiquidEventForm({
   workoutDurationSec: number;
   workoutDistanceM: number;
   paceCurve: PaceCurvePoint[] | null;
-  event?: ContainerEventInput & { notes: string | null };
+  event?: LedgerRow;
   onDone: () => void;
 }) {
   const router = useRouter();
@@ -194,32 +222,30 @@ function LiquidEventForm({
     const distanceOffsetM = toDistanceOffsetM(clamped.distance);
 
     try {
-      const res = await fetch(
-        isEditing ? `/api/container-events/${event!.id}` : "/api/container-events",
-        {
-          method: isEditing ? "PATCH" : "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(
-            type === "FILL"
-              ? {
-                  instanceId: isEditing ? undefined : instanceId,
-                  type: isEditing ? undefined : type,
-                  itemId,
-                  quantity: parseFloat(quantity || "0"),
-                  volumeMl: parseFloat(volumeMl || "0"),
-                  timeOffsetSec,
-                  distanceOffsetM,
-                }
-              : {
-                  instanceId: isEditing ? undefined : instanceId,
-                  type: isEditing ? undefined : type,
-                  volumeMl: parseFloat(volumeMl || "0"),
-                  timeOffsetSec,
-                  distanceOffsetM,
-                }
-          ),
-        }
-      );
+      const endpoint = endpointFor(type);
+      const res = await fetch(isEditing ? `${endpoint}/${event!.id}` : endpoint, {
+        method: isEditing ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(
+          type === "FILL"
+            ? {
+                instanceId: isEditing ? undefined : instanceId,
+                itemId,
+                quantity: parseFloat(quantity || "0"),
+                volumeMl: parseFloat(volumeMl || "0"),
+                timeOffsetSec,
+                distanceOffsetM,
+              }
+            : {
+                // A sip is a log entry: a volume of whatever mix is in the container.
+                workoutId: isEditing ? undefined : workoutId,
+                sourceInstanceId: isEditing ? undefined : instanceId,
+                volumeMl: parseFloat(volumeMl || "0"),
+                timeOffsetSec,
+                distanceOffsetM,
+              }
+        ),
+      });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         throw new Error(typeof body.error === "string" ? body.error : body.error ? JSON.stringify(body.error) : "Failed to save event");
@@ -344,6 +370,7 @@ function LiquidEventForm({
 }
 
 function SolidEventForm({
+  workoutId,
   instanceId,
   packableItems,
   packedItems,
@@ -354,6 +381,7 @@ function SolidEventForm({
   event,
   onDone,
 }: {
+  workoutId: string;
   instanceId: string;
   packableItems: NutritionItemLite[];
   packedItems: { itemId: string; name: string; remaining: number }[];
@@ -361,7 +389,7 @@ function SolidEventForm({
   workoutDurationSec: number;
   workoutDistanceM: number;
   paceCurve: PaceCurvePoint[] | null;
-  event?: ContainerEventInput & { notes: string | null };
+  event?: LedgerRow;
   onDone: () => void;
 }) {
   const router = useRouter();
@@ -416,21 +444,30 @@ function SolidEventForm({
     const distanceOffsetM = toDistanceOffsetM(clamped.distance);
 
     try {
-      const res = await fetch(
-        isEditing ? `/api/container-events/${event!.id}` : "/api/container-events",
-        {
-          method: isEditing ? "PATCH" : "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            instanceId: isEditing ? undefined : instanceId,
-            type: isEditing ? undefined : type,
-            itemId: isEditing ? undefined : itemId,
-            quantity: parseFloat(quantity || "0"),
-            timeOffsetSec,
-            distanceOffsetM,
-          }),
-        }
-      );
+      const endpoint = endpointFor(type);
+      const res = await fetch(isEditing ? `${endpoint}/${event!.id}` : endpoint, {
+        method: isEditing ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(
+          type === "FILL"
+            ? {
+                instanceId: isEditing ? undefined : instanceId,
+                itemId: isEditing ? undefined : itemId,
+                quantity: parseFloat(quantity || "0"),
+                timeOffsetSec,
+                distanceOffsetM,
+              }
+            : {
+                // Eating a packed item is a log entry sourced from this container.
+                workoutId: isEditing ? undefined : workoutId,
+                sourceInstanceId: isEditing ? undefined : instanceId,
+                itemId: isEditing ? undefined : itemId,
+                quantity: parseFloat(quantity || "0"),
+                timeOffsetSec,
+                distanceOffsetM,
+              }
+        ),
+      });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         throw new Error(typeof body.error === "string" ? body.error : body.error ? JSON.stringify(body.error) : "Failed to save event");
@@ -548,12 +585,14 @@ function SolidEventForm({
 }
 
 function LiquidContainerCard({
+  workoutId,
   instance,
   hydrationItems,
   workoutDurationSec,
   workoutDistanceM,
   paceCurve,
 }: {
+  workoutId: string;
   instance: ContainerInstance;
   hydrationItems: NutritionItemLite[];
   workoutDurationSec: number;
@@ -564,19 +603,24 @@ function LiquidContainerCard({
   const [addingType, setAddingType] = useState<"FILL" | "DRINK" | null>(null);
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
 
-  const state = computeContainerState(instance.events);
+  const ledger = ledgerOf(instance);
+  const state = computeContainerState(ledger);
   const capacityMl = instance.container.servingSize ?? null;
 
-  async function handleDeleteEvent(id: string) {
-    await fetch(`/api/container-events/${id}`, { method: "DELETE" });
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  async function handleDeleteEvent(row: LedgerRow) {
+    setDeleteError(null);
+    const res = await fetch(`${endpointFor(row.type)}/${row.id}`, { method: "DELETE" });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      setDeleteError(typeof body.error === "string" ? body.error : "Failed to remove");
+      return;
+    }
     router.refresh();
   }
 
-  const sortedEvents = [...instance.events].sort((a, b) => {
-    const ak = a.timeOffsetSec ?? new Date(a.createdAt).getTime() / 1000;
-    const bk = b.timeOffsetSec ?? new Date(b.createdAt).getTime() / 1000;
-    return bk - ak;
-  });
+  const sortedEvents = sortNewestFirst(ledger);
 
   return (
     <>
@@ -609,6 +653,7 @@ function LiquidContainerCard({
 
       {addingType && (
         <LiquidEventForm
+          workoutId={workoutId}
           instanceId={instance.id}
           hydrationItems={hydrationItems}
           type={addingType}
@@ -620,12 +665,15 @@ function LiquidContainerCard({
         />
       )}
 
+      {deleteError && <p className="text-sm text-red-600">{deleteError}</p>}
+
       {sortedEvents.length > 0 && (
         <ul className="flex flex-col gap-1 text-sm">
           {sortedEvents.map((event) =>
             editingEventId === event.id ? (
               <li key={event.id}>
                 <LiquidEventForm
+                  workoutId={workoutId}
                   instanceId={instance.id}
                   hydrationItems={hydrationItems}
                   type={event.type === "FILL" ? "FILL" : "DRINK"}
@@ -658,7 +706,7 @@ function LiquidContainerCard({
                     <Pencil size={14} />
                   </button>
                   <button
-                    onClick={() => handleDeleteEvent(event.id)}
+                    onClick={() => handleDeleteEvent(event)}
                     className="text-xs text-red-600 hover:underline"
                   >
                     Remove
@@ -674,12 +722,14 @@ function LiquidContainerCard({
 }
 
 function SolidContainerCard({
+  workoutId,
   instance,
   packableItems,
   workoutDurationSec,
   workoutDistanceM,
   paceCurve,
 }: {
+  workoutId: string;
   instance: ContainerInstance;
   packableItems: NutritionItemLite[];
   workoutDurationSec: number;
@@ -690,18 +740,23 @@ function SolidContainerCard({
   const [addingType, setAddingType] = useState<"FILL" | "EAT" | null>(null);
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
 
-  const state = computeSolidInventoryState(instance.events);
+  const ledger = ledgerOf(instance);
+  const state = computeSolidInventoryState(ledger);
 
-  async function handleDeleteEvent(id: string) {
-    await fetch(`/api/container-events/${id}`, { method: "DELETE" });
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  async function handleDeleteEvent(row: LedgerRow) {
+    setDeleteError(null);
+    const res = await fetch(`${endpointFor(row.type)}/${row.id}`, { method: "DELETE" });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      setDeleteError(typeof body.error === "string" ? body.error : "Failed to remove");
+      return;
+    }
     router.refresh();
   }
 
-  const sortedEvents = [...instance.events].sort((a, b) => {
-    const ak = a.timeOffsetSec ?? new Date(a.createdAt).getTime() / 1000;
-    const bk = b.timeOffsetSec ?? new Date(b.createdAt).getTime() / 1000;
-    return bk - ak;
-  });
+  const sortedEvents = sortNewestFirst(ledger);
 
   const packedItems = state.perItem.filter((i) => i.remaining > 0);
 
@@ -743,6 +798,7 @@ function SolidContainerCard({
 
       {addingType && (
         <SolidEventForm
+          workoutId={workoutId}
           instanceId={instance.id}
           packableItems={packableItems}
           packedItems={packedItems}
@@ -754,12 +810,15 @@ function SolidContainerCard({
         />
       )}
 
+      {deleteError && <p className="text-sm text-red-600">{deleteError}</p>}
+
       {sortedEvents.length > 0 && (
         <ul className="flex flex-col gap-1 text-sm">
           {sortedEvents.map((event) =>
             editingEventId === event.id ? (
               <li key={event.id}>
                 <SolidEventForm
+                  workoutId={workoutId}
                   instanceId={instance.id}
                   packableItems={packableItems}
                   packedItems={packedItems}
@@ -792,7 +851,7 @@ function SolidContainerCard({
                     <Pencil size={14} />
                   </button>
                   <button
-                    onClick={() => handleDeleteEvent(event.id)}
+                    onClick={() => handleDeleteEvent(event)}
                     className="text-xs text-red-600 hover:underline"
                   >
                     Remove
@@ -808,6 +867,7 @@ function SolidContainerCard({
 }
 
 function ContainerInstanceCard({
+  workoutId,
   instance,
   hydrationItems,
   packableItems,
@@ -815,6 +875,7 @@ function ContainerInstanceCard({
   workoutDistanceM,
   paceCurve,
 }: {
+  workoutId: string;
   instance: ContainerInstance;
   hydrationItems: NutritionItemLite[];
   packableItems: NutritionItemLite[];
@@ -843,6 +904,7 @@ function ContainerInstanceCard({
 
       {instance.container.carryMode === "SOLID" ? (
         <SolidContainerCard
+          workoutId={workoutId}
           instance={instance}
           packableItems={packableItems}
           workoutDurationSec={workoutDurationSec}
@@ -851,6 +913,7 @@ function ContainerInstanceCard({
         />
       ) : (
         <LiquidContainerCard
+          workoutId={workoutId}
           instance={instance}
           hydrationItems={hydrationItems}
           workoutDurationSec={workoutDurationSec}
@@ -900,6 +963,7 @@ export default function ContainerInstancesSection({
           {instances.map((instance) => (
             <ContainerInstanceCard
               key={instance.id}
+              workoutId={workoutId}
               instance={instance}
               hydrationItems={hydrationItems}
               packableItems={packableItems}
