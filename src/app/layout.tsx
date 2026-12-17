@@ -1,5 +1,6 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import Image from "next/image";
 import Link from "next/link";
 import NavLinks from "@/components/NavLinks";
 import "./globals.css";
@@ -19,6 +20,8 @@ export const metadata: Metadata = {
   description: "Nutrition logging and planning for endurance athletes.",
 };
 
+export const viewport: Viewport = { themeColor: "#1F3F2A" };
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -32,8 +35,8 @@ export default function RootLayout({
       <body className="min-h-full flex flex-col">
         <header className="bg-forest-900 text-white">
           <nav className="mx-auto flex max-w-7xl items-center gap-6 px-4 py-2.5 sm:px-6">
-            <Link href="/" className="text-lg font-semibold tracking-tight">
-              NextAid
+            <Link href="/" className="shrink-0">
+              <Image src="/brand/logo-on-dark.svg" alt="NextAid" width={110} height={32} priority />
             </Link>
             <NavLinks />
           </nav>

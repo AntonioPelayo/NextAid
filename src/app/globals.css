@@ -22,7 +22,7 @@
 /* Brand greens, from the mockups' nav and primary buttons. */
 @theme {
   --color-forest-950: #16291e;
-  --color-forest-900: #1f3a2b;
+  --color-forest-900: #1f3f2a; /* the logo's "Forest", see brand/README.md */
   --color-forest-800: #26492f;
   --color-forest-700: #2f5d3c;
   --color-forest-600: #3b7049;
