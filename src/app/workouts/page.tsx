@@ -27,7 +27,7 @@ export default async function WorkoutsPage() {
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <h1 className="text-2xl font-semibold">Workouts</h1>
+        <h1 className="text-2xl font-semibold">Activities</h1>
         <p className="text-sm text-black/60 dark:text-white/60">
           Upload a .gpx file to see the route and log your nutrition.
         </p>

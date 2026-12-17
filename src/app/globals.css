@@ -1,8 +1,15 @@
 @import "tailwindcss";
 
+/*
+ * Light theme only. Components still carry `dark:` classes from before the UI
+ * overhaul; tying the variant to a `.dark` class that's never set keeps a
+ * dark-mode OS from flipping them on.
+ */
+@custom-variant dark (&:where(.dark, .dark *));
+
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: #f4f4ef;
+  --foreground: #1c2420;
 }
 
 @theme inline {
@@ -12,15 +19,20 @@
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+/* Brand greens, from the mockups' nav and primary buttons. */
+@theme {
+  --color-forest-950: #16291e;
+  --color-forest-900: #1f3a2b;
+  --color-forest-800: #26492f;
+  --color-forest-700: #2f5d3c;
+  --color-forest-600: #3b7049;
+  --color-forest-200: #c9dccd;
+  --color-forest-100: #e3ede5;
+  --color-forest-50: #f0f6f1;
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
 }
