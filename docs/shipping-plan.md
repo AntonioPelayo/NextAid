@@ -47,9 +47,8 @@ Likely shape: the same `NutritionItem` table with `source: CATALOG | USER` and a
 - **Database:** SQLite through `better-sqlite3` needs a server with a persistent disk. Serverless hosting means moving
   to a hosted database (e.g. Postgres), and the migrations would be regenerated for it.
 - **Secrets** go in the host's environment settings, not in git.
-- **Update dependencies first.** On 2026-12-17 `npm audit` reports 20 known vulnerabilities in production packages,
-  including critical ones in Next.js 16.2.10 (fixed in 16.5.3) and high ones in `fast-xml-parser`, which parses
-  uploaded GPX files. Low risk while the app only runs locally; must be fixed before it's on the internet.
+- **Dependencies:** updated 2026-12-17 (`npm audit` clean). Rerun it right before launch. The `overrides` entry in
+  `package.json` pins a patched `effect` for Prisma's CLI; drop it once Prisma ships one itself.
 - **Before public launch:** backups, rate limits and upload size limits for GPX, account deletion and data export, a
   privacy page, and a tile provider (OpenStreetMap's public tile server isn't meant for production traffic).
 
