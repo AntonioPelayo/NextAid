@@ -5,8 +5,15 @@ import { useRef, useState } from "react";
 
 export default function WorkoutUploader({
   kind = "ACTIVITY",
+  title = "Drag & drop .gpx files here",
+  hint = "or click to browse",
+  className = "",
 }: {
   kind?: "ACTIVITY" | "PLAN";
+  title?: string;
+  hint?: string;
+  /** Extra classes on the drop zone (e.g. to fill a grid cell). */
+  className?: string;
 }) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -49,7 +56,7 @@ export default function WorkoutUploader({
   }
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex h-full flex-col gap-2">
       <div
         onDragOver={(e) => {
           e.preventDefault();
@@ -64,18 +71,12 @@ export default function WorkoutUploader({
           }
         }}
         onClick={() => inputRef.current?.click()}
-        className={`cursor-pointer rounded-lg border-2 border-dashed px-6 py-10 text-center transition-colors ${
-          isDragging
-            ? "border-foreground bg-black/5 dark:bg-white/5"
-            : "border-black/20 dark:border-white/20"
-        }`}
+        className={`cursor-pointer rounded-xl border-2 border-dashed px-6 py-6 text-center transition-colors ${
+          isDragging ? "border-forest-700 bg-forest-50" : "border-black/20 hover:border-black/30"
+        } ${className}`}
       >
-        <p className="text-sm font-medium">
-          {isUploading ? "Uploading…" : "Drag & drop .gpx files here"}
-        </p>
-        <p className="text-xs text-black/50 dark:text-white/50 mt-1">
-          or click to browse
-        </p>
+        <p className="text-sm font-semibold">{isUploading ? "Uploading…" : title}</p>
+        <p className="mt-1 text-xs text-black/55">{hint}</p>
         <input
           ref={inputRef}
           type="file"
