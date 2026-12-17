@@ -5,6 +5,7 @@ import {
   sortLedger,
   type ContainerFillInput,
   type ContainerLedgerEvent,
+  type DrinkConsumption,
   type Shortfall,
 } from "@/lib/containerMath";
 import {
@@ -225,4 +226,16 @@ export function suggestRefills(
     ];
   }
   return null;
+}
+
+/** What each drink from a bottle contained, by log entry id. */
+export function sipNutrition(
+  instances: Pick<InstanceView, "container" | "events" | "logEntries">[]
+): Map<string, DrinkConsumption> {
+  return new Map(
+    instances
+      .filter((i) => i.container.carryMode === "LIQUID")
+      .flatMap((i) => computeContainerState(buildContainerLedger(i.events, i.logEntries)).drinkConsumption)
+      .map((d) => [d.eventId, d])
+  );
 }

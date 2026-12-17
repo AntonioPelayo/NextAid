@@ -13,6 +13,7 @@ import {
 } from "@/lib/routeGeo";
 import { computeFuelingSummary } from "@/lib/fuelingMath";
 import { logEntryInclude } from "@/lib/consumptionRules";
+import { sipNutrition } from "@/lib/inventory";
 import { containerContents, type PlanWarning } from "@/lib/nutritionView";
 import { timelineEvents } from "@/lib/timeline";
 import type { NutritionMarker } from "@/components/RouteMap";
@@ -68,6 +69,13 @@ export default async function WorkoutDetailView({
             id: true,
             name: true,
             logEntries: { include: logEntryInclude },
+            containerInstances: {
+              include: {
+                container: true,
+                events: { include: { item: true } },
+                logEntries: { include: { item: true } },
+              },
+            },
           },
         },
       },
@@ -193,9 +201,25 @@ export default async function WorkoutDetailView({
     paceCurve
   );
 
-  const planDiffRows = workout.basedOnPlan
-    ? computePlanDiff(toDiffEntries(workout.basedOnPlan.logEntries), toDiffEntries(workout.logEntries))
+  const plan = workout.basedOnPlan;
+  const planDiffRows = plan
+    ? computePlanDiff(
+        toDiffEntries(plan.logEntries, sipNutrition(plan.containerInstances)),
+        toDiffEntries(workout.logEntries, sipNutrition(workout.containerInstances)),
+        paceCurve
+      )
     : null;
+  // The plan's totals over this run's duration: "60 g/hr" at the pace actually run.
+  const planned =
+    plan && plan.logEntries.length > 0
+      ? computeFuelingSummary(
+          plan.logEntries,
+          plan.containerInstances,
+          workout.durationSec,
+          workout.distanceM,
+          paceCurve
+        )
+      : null;
 
   const route = {
     workoutDurationSec: workout.durationSec,
@@ -221,6 +245,7 @@ export default async function WorkoutDetailView({
       perHour={fueling.perHour}
       perMile={fueling.perMile}
       hasDuration={workout.durationSec > 0}
+      planned={planned}
     />
   );
 
@@ -355,7 +380,7 @@ export default async function WorkoutDetailView({
 
             {planDiffRows && (
               <Card title="Planned vs. actual" meta={`· ${workout.basedOnPlan!.name}`}>
-                <PlanDiff rows={planDiffRows} planName={workout.basedOnPlan!.name} />
+                <PlanDiff rows={planDiffRows} planName={workout.basedOnPlan!.name} startMs={routeStartMs} />
               </Card>
             )}
 

@@ -6,9 +6,8 @@ import { Flag, Pencil, Trash2 } from "lucide-react";
 import MomentPicker from "@/components/MomentPicker";
 import NutritionEntryForm from "@/components/NutritionEntryForm";
 import { useWorkoutHover } from "@/components/WorkoutHoverContext";
-import { buildContainerLedger, computeContainerState } from "@/lib/containerMath";
 import { containerLabel, formatClock, formatTimeOfDay, formatVolume } from "@/lib/format";
-import { refillVolume, sameMixAgain } from "@/lib/inventory";
+import { refillVolume, sameMixAgain, sipNutrition } from "@/lib/inventory";
 import { iconAndColorFor } from "@/lib/nutritionIcons";
 import { readApiError, saveLogEntry } from "@/lib/saveLogEntry";
 import { timelineEvents, timelineRows, type TimelineEvent, type TimelineStation } from "@/lib/timeline";
@@ -475,12 +474,7 @@ export default function NutritionTimeline({
   // A plan's aid stations are worth seeing before anything is planned at them.
   if (events.length === 0 && (kind === "ACTIVITY" || aidStations.length === 0)) return <>{emptyState}</>;
 
-  const sips: Shared["sips"] = new Map(
-    instances
-      .filter((i) => i.container.carryMode === "LIQUID")
-      .flatMap((i) => computeContainerState(buildContainerLedger(i.events, i.logEntries)).drinkConsumption)
-      .map((d) => [d.eventId, d])
-  );
+  const sips = sipNutrition(instances);
   const shared: Shared = { ...rest, aidStations, readOnly, sips };
 
   const renderEvent = (event: TimelineEvent, nested = false) =>

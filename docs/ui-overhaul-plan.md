@@ -72,8 +72,12 @@ Status: reviewed 2026-12-17. Nothing is built yet, and open questions below need
    "Finished" bottles, nutrients per drink, events within 0.1 mi of an aid station grouped under it with stop length.
    Clicking a row pins its spot on the map and profile. Not built: collapsing groups, the "All events" filter.
 3. **Fueling review:** planned vs actual per-hour cards and the % of plan bar chart.
+   **Done 2026-12-17:** each card shows the plan's rate (plan total over the run's actual time) and a % of plan bar, which
+   replaces the separate bar chart.
 4. **Map and elevation polish:** topo tiles, legend, mile labels, grouped aid station popups, highlight band.
 5. **Planned vs actual v2:** nutrient amounts, mile column, Late/Early.
+   **Done 2026-12-17:** Late/Early beyond 5 min of when the planned mile was passed (half a mile without timing), carbs
+   vs. plan per row with a total, and closest-pair matching.
 6. **Carrying inventory summary:** start → finish by item.
 7. **Notes** (if wanted).
 
