@@ -1,0 +1,74 @@
+import { formatOffset } from "@/lib/format";
+import type { PlanDiffRow } from "@/lib/planDiff";
+
+const STATUS_LABEL: Record<PlanDiffRow["status"], string> = {
+  matched: "Matched",
+  missed: "Missed",
+  extra: "Extra (not planned)",
+};
+
+const STATUS_CLASS: Record<PlanDiffRow["status"], string> = {
+  matched: "text-black/60 dark:text-white/60",
+  missed: "text-red-600",
+  extra: "text-amber-600",
+};
+
+export default function PlanDiff({ rows, planName }: { rows: PlanDiffRow[]; planName: string }) {
+  if (rows.length === 0) {
+    return (
+      <p className="text-sm text-black/50 dark:text-white/50">
+        No planned nutrition on &quot;{planName}&quot; to compare against.
+      </p>
+    );
+  }
+
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm border-collapse">
+        <thead>
+          <tr className="text-left text-xs text-black/50 dark:text-white/50 border-b border-black/10 dark:border-white/10">
+            <th className="py-1.5 pr-3 font-medium">Item</th>
+            <th className="py-1.5 pr-3 font-medium">Planned</th>
+            <th className="py-1.5 pr-3 font-medium">Actual</th>
+            <th className="py-1.5 pr-3 font-medium">Qty Δ</th>
+            <th className="py-1.5 font-medium">Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, i) => (
+            <tr
+              key={i}
+              className="border-b border-black/5 dark:border-white/5 last:border-0"
+            >
+              <td className="py-1.5 pr-3">{row.item.name}</td>
+              <td className="py-1.5 pr-3 text-black/60 dark:text-white/60">
+                {row.planned
+                  ? `${row.planned.quantity}× · ${formatOffset(
+                      row.planned.timeOffsetSec,
+                      row.planned.distanceOffsetM
+                    )}`
+                  : "—"}
+              </td>
+              <td className="py-1.5 pr-3 text-black/60 dark:text-white/60">
+                {row.actual
+                  ? `${row.actual.quantity}× · ${formatOffset(
+                      row.actual.timeOffsetSec,
+                      row.actual.distanceOffsetM
+                    )}`
+                  : "—"}
+              </td>
+              <td className="py-1.5 pr-3 text-black/60 dark:text-white/60">
+                {row.quantityDelta != null
+                  ? `${row.quantityDelta > 0 ? "+" : ""}${row.quantityDelta}`
+                  : "—"}
+              </td>
+              <td className={`py-1.5 ${STATUS_CLASS[row.status]}`}>
+                {STATUS_LABEL[row.status]}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}

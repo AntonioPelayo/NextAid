@@ -8,5 +8,5 @@ export default async function PlanDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  return <WorkoutDetailView id={id} />;
+  return <WorkoutDetailView id={id} kind="PLAN" />;
 }

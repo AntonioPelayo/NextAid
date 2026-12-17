@@ -43,6 +43,7 @@ export default function LogEntryForm({
   items,
   entry,
   onDone,
+  kind,
 }: {
   workoutId: string;
   workoutDurationSec: number;
@@ -51,9 +52,11 @@ export default function LogEntryForm({
   items: NutritionItem[];
   entry?: LogEntry;
   onDone?: () => void;
+  kind: "ACTIVITY" | "PLAN";
 }) {
   const router = useRouter();
   const isEditing = Boolean(entry);
+  const isPlan = kind === "PLAN";
   const loggableItems = useMemo(
     () => items.filter((i) => i.category !== "CONTAINER"),
     [items]
@@ -122,7 +125,7 @@ export default function LogEntryForm({
             quantity: quantity ? parseFloat(quantity) : 1,
             timeOffsetSec,
             distanceOffsetM,
-            rating,
+            rating: isPlan ? undefined : rating,
             notes: notes || undefined,
           }),
         }
@@ -233,17 +236,19 @@ export default function LogEntryForm({
         onDistanceChange={setDistance}
       />
 
-      <div>
-        <label className={labelClass}>How&apos;d it go? ({rating}/5)</label>
-        <input
-          type="range"
-          min={1}
-          max={5}
-          value={rating}
-          onChange={(e) => setRating(parseInt(e.target.value, 10))}
-          className="mt-1 w-full"
-        />
-      </div>
+      {!isPlan && (
+        <div>
+          <label className={labelClass}>How&apos;d it go? ({rating}/5)</label>
+          <input
+            type="range"
+            min={1}
+            max={5}
+            value={rating}
+            onChange={(e) => setRating(parseInt(e.target.value, 10))}
+            className="mt-1 w-full"
+          />
+        </div>
+      )}
 
       <div>
         <label className={labelClass}>Notes</label>
@@ -263,7 +268,13 @@ export default function LogEntryForm({
           disabled={submitting}
           className="self-start rounded-md bg-foreground text-background px-4 py-2 text-sm font-medium disabled:opacity-50"
         >
-          {submitting ? "Saving…" : isEditing ? "Save changes" : "Log entry"}
+          {submitting
+            ? "Saving…"
+            : isEditing
+            ? "Save changes"
+            : isPlan
+            ? "Add to plan"
+            : "Log entry"}
         </button>
         {isEditing && (
           <button

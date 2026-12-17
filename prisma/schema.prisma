@@ -27,6 +27,9 @@ model Workout {
   durationSec        Int
   startedAt          DateTime?
   uploadedAt         DateTime            @default(now())
+  basedOnPlanId      String? // for ACTIVITY workouts: the PLAN they were based on
+  basedOnPlan        Workout?            @relation("WorkoutBasedOnPlan", fields: [basedOnPlanId], references: [id], onDelete: SetNull)
+  derivedWorkouts    Workout[]           @relation("WorkoutBasedOnPlan")
   logEntries         LogEntry[]
   containerInstances ContainerInstance[]
   aidStations        AidStation[]

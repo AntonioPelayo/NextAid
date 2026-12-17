@@ -20,9 +20,20 @@ import ElevationProfile from "@/components/ElevationProfile";
 import WorkoutNameEditor from "@/components/WorkoutNameEditor";
 import FuelingSummary from "@/components/FuelingSummary";
 import FuelingTimeline from "@/components/FuelingTimeline";
+import PlanPicker from "@/components/PlanPicker";
+import PlanDiff from "@/components/PlanDiff";
+import { computePlanDiff } from "@/lib/planDiff";
 
-export default async function WorkoutDetailView({ id }: { id: string }) {
-  const [workout, items] = await Promise.all([
+export default async function WorkoutDetailView({
+  id,
+  kind,
+}: {
+  id: string;
+  kind: "ACTIVITY" | "PLAN";
+}) {
+  const isPlan = kind === "PLAN";
+
+  const [workout, items, plans] = await Promise.all([
     prisma.workout.findUnique({
       where: { id },
       include: {
@@ -40,12 +51,26 @@ export default async function WorkoutDetailView({ id }: { id: string }) {
         aidStations: {
           orderBy: { distanceOffsetM: "asc" },
         },
+        basedOnPlan: {
+          select: {
+            id: true,
+            name: true,
+            logEntries: { include: { item: true } },
+          },
+        },
       },
     }),
     prisma.nutritionItem.findMany({ orderBy: [{ category: "asc" }, { name: "asc" }] }),
+    isPlan
+      ? Promise.resolve([])
+      : prisma.workout.findMany({
+          where: { kind: "PLAN" },
+          select: { id: true, name: true },
+          orderBy: { name: "asc" },
+        }),
   ]);
 
-  if (!workout) notFound();
+  if (!workout || workout.kind !== kind) notFound();
 
   const routePoints: RoutePoint[] = JSON.parse(workout.points);
   const points = routePoints.map((p) => ({ lat: p.lat, lon: p.lon }));
@@ -165,6 +190,10 @@ export default async function WorkoutDetailView({ id }: { id: string }) {
     paceCurve
   );
 
+  const planDiffRows = workout.basedOnPlan
+    ? computePlanDiff(workout.basedOnPlan.logEntries, workout.logEntries)
+    : null;
+
   return (
     <div className="flex flex-col gap-6">
       <div>
@@ -173,6 +202,16 @@ export default async function WorkoutDetailView({ id }: { id: string }) {
           {formatDistance(workout.distanceM)} · {formatDuration(workout.durationSec)} ·{" "}
           {(workout.startedAt ?? workout.uploadedAt).toLocaleDateString()}
         </p>
+        {!isPlan && (
+          <div className="mt-2">
+            <PlanPicker
+              workoutId={workout.id}
+              currentPlanId={workout.basedOnPlan?.id ?? null}
+              currentPlanName={workout.basedOnPlan?.name ?? null}
+              plans={plans}
+            />
+          </div>
+        )}
       </div>
 
       <RouteMap points={points} markers={nutritionMarkers} />
@@ -211,20 +250,34 @@ export default async function WorkoutDetailView({ id }: { id: string }) {
         </div>
       </div>
 
+      {planDiffRows && (
+        <div>
+          <h2 className="text-lg font-medium mb-3">
+            Planned vs actual ({workout.basedOnPlan!.name})
+          </h2>
+          <PlanDiff rows={planDiffRows} planName={workout.basedOnPlan!.name} />
+        </div>
+      )}
+
       <div className="grid gap-8 md:grid-cols-2">
         <div>
-          <h2 className="text-lg font-medium mb-3">Log nutrition</h2>
+          <h2 className="text-lg font-medium mb-3">
+            {isPlan ? "Add planned nutrition" : "Log nutrition"}
+          </h2>
           <LogEntryForm
             workoutId={workout.id}
             workoutDurationSec={workout.durationSec}
             workoutDistanceM={workout.distanceM}
             paceCurve={paceCurve}
             items={items}
+            kind={kind}
           />
         </div>
 
         <div>
-          <h2 className="text-lg font-medium mb-3">Logged entries</h2>
+          <h2 className="text-lg font-medium mb-3">
+            {isPlan ? "Planned nutrition" : "Logged entries"}
+          </h2>
           <LogEntriesList
             workoutId={workout.id}
             workoutDurationSec={workout.durationSec}
@@ -232,6 +285,7 @@ export default async function WorkoutDetailView({ id }: { id: string }) {
             paceCurve={paceCurve}
             items={items}
             entries={workout.logEntries}
+            kind={kind}
           />
         </div>
       </div>

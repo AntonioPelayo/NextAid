@@ -30,4 +30,10 @@ Built with Next.js (TypeScript, App Router, Tailwind) and Prisma + SQLite for lo
 ./scripts/dev-setup.sh
 ```
 
-This installs dependencies, applies Prisma migrations, and starts the dev server at [http://localhost:3000](http://localhost:3000).
+Run this once after cloning (or in a new worktree). It installs dependencies, creates `.env` from `.env.example` if missing, generates the Prisma client, and applies migrations.
+
+```bash
+./scripts/dev-run.sh
+```
+
+Starts the dev server at [http://localhost:3000](http://localhost:3000). Pass `--keep-cache` to skip clearing the Turbopack `.next` cache on startup.

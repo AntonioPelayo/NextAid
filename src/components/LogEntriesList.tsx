@@ -39,6 +39,7 @@ function LogEntryRow({
   paceCurve,
   items,
   entry,
+  kind,
 }: {
   workoutId: string;
   workoutDurationSec: number;
@@ -46,6 +47,7 @@ function LogEntryRow({
   paceCurve: PaceCurvePoint[] | null;
   items: NutritionItem[];
   entry: LogEntry;
+  kind: "ACTIVITY" | "PLAN";
 }) {
   const router = useRouter();
   const [isEditing, setIsEditing] = useState(false);
@@ -66,6 +68,7 @@ function LogEntryRow({
           items={items}
           entry={entry}
           onDone={() => setIsEditing(false)}
+          kind={kind}
         />
       </li>
     );
@@ -80,9 +83,11 @@ function LogEntryRow({
           {entry.container ? ` (${entry.container.name})` : ""}
         </span>
         <div className="flex items-center gap-2 shrink-0">
-          <span className="text-black/50 dark:text-white/50">
-            {entry.rating ? `${entry.rating}/5` : "—"}
-          </span>
+          {kind === "ACTIVITY" && (
+            <span className="text-black/50 dark:text-white/50">
+              {entry.rating ? `${entry.rating}/5` : "—"}
+            </span>
+          )}
           <button
             onClick={() => setIsEditing(true)}
             aria-label="Edit"
@@ -116,6 +121,7 @@ export default function LogEntriesList({
   paceCurve = null,
   items,
   entries,
+  kind,
 }: {
   workoutId: string;
   workoutDurationSec: number;
@@ -123,11 +129,12 @@ export default function LogEntriesList({
   paceCurve?: PaceCurvePoint[] | null;
   items: NutritionItem[];
   entries: LogEntry[];
+  kind: "ACTIVITY" | "PLAN";
 }) {
   if (entries.length === 0) {
     return (
       <p className="text-sm text-black/50 dark:text-white/50">
-        Nothing logged yet.
+        {kind === "PLAN" ? "No planned nutrition yet." : "Nothing logged yet."}
       </p>
     );
   }
@@ -143,6 +150,7 @@ export default function LogEntriesList({
           paceCurve={paceCurve}
           items={items}
           entry={entry}
+          kind={kind}
         />
       ))}
     </ul>
