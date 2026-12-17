@@ -1,25 +1,25 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import { getUser } from "@/lib/session";
 
-export default function Home() {
+export default async function Home() {
+  if (await getUser()) redirect("/workouts");
+
   return (
     <div className="flex flex-col gap-4">
-      <h1 className="text-2xl font-semibold">NextAid</h1>
-      <p className="text-sm text-black/70 dark:text-white/70 max-w-prose">
-        Track and build nutrition plans for endurance events. Upload workouts,
-        log what you ate and drank and when, then rate how it went.
+      <h1 className="text-3xl font-semibold tracking-tight">Know what you&apos;ll eat, drink and carry</h1>
+      <p className="max-w-prose text-black/70">
+        Plan your fueling for a race, log what you actually took in, and see how the two compare.
       </p>
-      <div className="flex gap-4 mt-2">
+      <div className="mt-2 flex gap-3">
         <Link
-          href="/workouts"
-          className="rounded-md bg-forest-700 text-white hover:bg-forest-800 px-4 py-2 text-sm font-medium"
+          href="/sign-up"
+          className="rounded-md bg-forest-700 px-4 py-2 text-sm font-medium text-white hover:bg-forest-800"
         >
-          View activities
+          Create an account
         </Link>
-        <Link
-          href="/nutrition"
-          className="rounded-md border border-black/15 dark:border-white/20 px-4 py-2 text-sm font-medium"
-        >
-          Manage nutrition items
+        <Link href="/sign-in" className="rounded-md border border-black/15 px-4 py-2 text-sm font-medium hover:bg-black/5">
+          Sign in
         </Link>
       </div>
     </div>

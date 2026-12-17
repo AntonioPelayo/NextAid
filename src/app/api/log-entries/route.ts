@@ -1,5 +1,7 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { assertOwned } from "@/lib/ownership";
+import { withUser } from "@/lib/session";
 import { z } from "zod";
 import { createRefills, logEntryInclude, packAtStart, refillsSchema, validateLogEntry } from "@/lib/consumptionRules";
 
@@ -23,13 +25,19 @@ const createSchema = z.object({
   refills: refillsSchema.optional(),
 });
 
-export async function POST(req: NextRequest) {
+export const POST = withUser(async (req, userId) => {
   const body = await req.json();
   const parsed = createSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
   const { autoPack, refills = [], ...data } = parsed.data;
+
+  // The container is checked by validateLogEntry: it has to be in this workout.
+  await assertOwned(userId, {
+    workoutId: data.workoutId,
+    itemIds: [data.itemId, ...refills.map((r) => r.itemId)],
+  });
 
   const violation = await validateLogEntry(
     {
@@ -63,4 +71,4 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ...entry, fillEventIds: fills.map((f) => f.id) }, { status: 201 });
   }
   return NextResponse.json(await create, { status: 201 });
-}
+});

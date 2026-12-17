@@ -1,5 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { withUser, type IdContext } from "@/lib/session";
 import { z } from "zod";
 
 const updateSchema = z.object({
@@ -12,10 +13,7 @@ const updateSchema = z.object({
   notes: z.string().nullable().optional(),
 });
 
-export async function PATCH(
-  req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
+export const PATCH = withUser(async (req, userId, { params }: IdContext) => {
   const { id } = await params;
   const body = await req.json();
   const parsed = updateSchema.safeParse(body);
@@ -24,17 +22,14 @@ export async function PATCH(
   }
 
   const aidStation = await prisma.aidStation.update({
-    where: { id },
+    where: { id, workout: { userId } },
     data: parsed.data,
   });
   return NextResponse.json(aidStation);
-}
+});
 
-export async function DELETE(
-  _req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
+export const DELETE = withUser(async (_req, userId, { params }: IdContext) => {
   const { id } = await params;
-  await prisma.aidStation.delete({ where: { id } });
+  await prisma.aidStation.delete({ where: { id, workout: { userId } } });
   return NextResponse.json({ ok: true });
-}
+});

@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
+import { requireUser } from "@/lib/session";
 import { Link2 } from "lucide-react";
 import Link from "next/link";
 import { containerLabel, formatVolume } from "@/lib/format";
@@ -44,10 +45,11 @@ export default async function WorkoutDetailView({
   mode?: ActivityMode;
 }) {
   const isPlan = kind === "PLAN";
+  const user = await requireUser(`/${isPlan ? "plans" : "workouts"}/${id}`);
 
   const [workout, items, plans] = await Promise.all([
     prisma.workout.findUnique({
-      where: { id },
+      where: { id, userId: user.id },
       include: {
         logEntries: {
           include: logEntryInclude,
@@ -81,11 +83,11 @@ export default async function WorkoutDetailView({
         },
       },
     }),
-    prisma.nutritionItem.findMany({ orderBy: [{ category: "asc" }, { name: "asc" }] }),
+    prisma.nutritionItem.findMany({ where: { userId: user.id }, orderBy: [{ category: "asc" }, { name: "asc" }] }),
     isPlan
       ? Promise.resolve([])
       : prisma.workout.findMany({
-          where: { kind: "PLAN" },
+          where: { kind: "PLAN", userId: user.id },
           select: { id: true, name: true },
           orderBy: { name: "asc" },
         }),

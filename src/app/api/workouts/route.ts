@@ -1,10 +1,12 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { withUser } from "@/lib/session";
 import { parseGpx } from "@/lib/gpx";
 import { computePreview, previewColumns } from "@/lib/workoutPreview";
 
-export async function GET() {
+export const GET = withUser(async (_req, userId) => {
   const workouts = await prisma.workout.findMany({
+    where: { userId },
     orderBy: { uploadedAt: "desc" },
     select: {
       id: true,
@@ -16,9 +18,9 @@ export async function GET() {
     },
   });
   return NextResponse.json(workouts);
-}
+});
 
-export async function POST(req: NextRequest) {
+export const POST = withUser(async (req, userId) => {
   const formData = await req.formData();
   const file = formData.get("file");
   const kind = formData.get("kind") === "PLAN" ? "PLAN" : "ACTIVITY";
@@ -48,6 +50,7 @@ export async function POST(req: NextRequest) {
 
   const workout = await prisma.workout.create({
     data: {
+      userId,
       name: file.name.replace(/\.gpx$/i, ""),
       kind,
       sourceType: "gpx",
@@ -61,4 +64,4 @@ export async function POST(req: NextRequest) {
   });
 
   return NextResponse.json(workout, { status: 201 });
-}
+});

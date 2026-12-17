@@ -1,36 +1,29 @@
 # Shipping NextAid as a web app
 
-Context noted 2026-12-17. Nothing here is built yet, and it comes after `master` is stable. Today the app is
-single-user: no login, no owner on any record, and a local SQLite file.
+Context noted 2026-12-17.
 
 ## What the user wants
 
 1. **User login.**
-2. **A hosted nutrition catalog.** Users pull items from it, and can still add their own.
-3. **The catalog file is never committed.** `nutrition-catalog.json` is in the main checkout only, and gitignored. It goes
-   straight to the backend database, never into the repo, the client bundle or `public/`.
+2. **A nutrition catalog** users can pull from, while still adding their own items. Needs a new source, see below.
+3. **`nutrition-catalog.json` is never committed, imported or published.**
 
 ## Login and ownership
 
-- `Workout` and user-made `NutritionItem`s need an owner (`userId`). Log entries, containers, fills and aid stations
-  inherit it through their workout.
-- **Every API route and page query must check the owner.** None do today: any id can be read, edited or deleted. This is
-  the biggest part of the work and has to land together with login.
-- GPX tracks show where people live and run, so workouts are private by default.
-- Existing local data needs to be assigned to the first account.
-- The nav's account menu (in the mockups) belongs here.
+**Built 2026-12-17** with Better Auth (`src/lib/auth.ts`): email and password with a confirmed address, password reset,
+and Google once its credentials are set. Settings are listed in `.env.example`.
+- **Every API route goes through `withUser`** (`src/lib/session.ts`) and looks records up by owner. Ids that arrive in a
+  request body go through `assertOwned` (`src/lib/ownership.ts`). Pages call `requireUser`. New routes must do the same.
+  Someone else's record answers 404, like one that doesn't exist.
+- **Who can sign up:** `INVITED_EMAILS` (a list, or `*` for everyone). Empty means nobody in production.
+- **Data from before accounts** has no owner and is hidden until `node scripts/claim-data.mjs <email>` assigns it.
+- **Not done:** trying Google with real credentials, changing email or password while signed in, deleting an account,
+  starter items (a new account has none, not even plain water).
 
 ## Catalog
 
-The file has 1,443 items (849 food, 594 hydration), all with a stable `id`. Compared with `NutritionItem`:
-
-| Catalog | App today | To do |
-|---|---|---|
-| `id` | none | Store as `externalId` (unique) so re-imports update instead of duplicating |
-| `product` + `flavor` | `name` | Combine, or add a `flavor` column so flavors can be grouped |
-| `potassiumMg` | none | Add a column |
-| `sourceUrl` | none | Optional column |
-| subtype `waffle` | not in the icon map | Add an icon |
+Needs a source we're allowed to use: manufacturers' published nutrition facts, an openly licensed database (check its
+terms), or items users choose to share.
 
 Likely shape: the same `NutritionItem` table with `source: CATALOG | USER` and a nullable `userId`.
 - **Catalog items:** shared by everyone and read-only. "Edit" makes the user's own copy.
@@ -39,13 +32,18 @@ Likely shape: the same `NutritionItem` table with `source: CATALOG | USER` and a
   been used, and decide whether entries keep a snapshot of the nutrients.
 - **Import:** a script run against the hosted database, taking the file path as an argument (upsert by `externalId`).
 - **Search on the server.** Pages now send every item to the browser (`WorkoutDetailView`, `/nutrition`), which won't
-  work with 1,443 more. The log form needs a search endpoint, keeping carried and recently used items first. The
+  work with a large catalog. The log form needs a search endpoint, keeping carried and recently used items first. The
   Refilled mix list needs the same.
 
 ## Hosting
 
-- **Database:** SQLite through `better-sqlite3` needs a server with a persistent disk. Serverless hosting means moving
-  to a hosted database (e.g. Postgres), and the migrations would be regenerated for it.
+- **Render** (the user's other apps are there). Two options for the database:
+  - **SQLite on a persistent disk:** no migration work. Needs a paid instance, can't run more than one, has a short
+    outage on every deploy, and migrations must run at start-up because the disk isn't available to pre-deploy commands.
+  - **Render Postgres:** no such limits. The schema moves over and migrations are regenerated.
+- **Rate limits use the caller's IP address** from `X-Forwarded-For`. Check what Render sends and set
+  `advanced.ipAddress` to match, or all visitors may share one limit.
+- **Email** goes through Resend (`src/lib/email.ts`); needs an account and a verified domain.
 - **Secrets** go in the host's environment settings, not in git.
 - **Dependencies:** updated 2026-12-17 (`npm audit` clean). Rerun it right before launch. The `overrides` entry in
   `package.json` pins a patched `effect` for Prisma's CLI; drop it once Prisma ships one itself.
@@ -56,16 +54,13 @@ Likely shape: the same `NutritionItem` table with `source: CATALOG | USER` and a
 
 ## Open questions
 
-1. **Can we publish the catalog?** It was scraped from a retailer, so check their terms before offering it publicly.
-   Nutrition facts from the manufacturers would be a safer source.
-2. Login method: email link, Google/Apple, or passwords?
-3. Where to host, and which database?
-4. Invite-only at first, or open sign-up?
-5. Should users be able to submit their items to the shared catalog?
+1. SQLite on a disk, or Postgres?
+2. Where the catalog's data comes from.
+3. Should users be able to submit their items to the shared catalog?
 
 ## Suggested order
 
-1. Choose the host and database, and move the schema over.
-2. Login, ownership and owner checks on every route.
-3. Catalog columns, import script and server-side search.
-4. Launch checklist above, then deploy.
+1. ~~Login, ownership and owner checks on every route.~~ Done.
+2. Choose the database and deploy to Render, invite-only.
+3. Launch checklist above, then open sign-up.
+4. Catalog, once there's a source.

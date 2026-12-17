@@ -3,6 +3,8 @@ import { Geist, Geist_Mono } from "next/font/google";
 import Image from "next/image";
 import Link from "next/link";
 import NavLinks from "@/components/NavLinks";
+import UserMenu from "@/components/UserMenu";
+import { getUser } from "@/lib/session";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -22,11 +24,12 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = { themeColor: "#1F3F2A" };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const user = await getUser();
   return (
     <html
       lang="en"
@@ -38,7 +41,16 @@ export default function RootLayout({
             <Link href="/" className="shrink-0">
               <Image src="/brand/logo-on-dark.svg" alt="NextAid" width={110} height={32} priority />
             </Link>
-            <NavLinks />
+            {user ? (
+              <>
+                <NavLinks />
+                <UserMenu name={user.name} email={user.email} />
+              </>
+            ) : (
+              <Link href="/sign-in" className="ml-auto rounded-md px-3 py-1.5 text-sm font-medium hover:bg-white/10">
+                Sign in
+              </Link>
+            )}
           </nav>
         </header>
         <main className="flex-1 mx-auto w-full max-w-7xl px-4 py-6 sm:px-6">

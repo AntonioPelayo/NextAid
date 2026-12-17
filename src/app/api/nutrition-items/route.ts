@@ -1,5 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { withUser } from "@/lib/session";
 import { z } from "zod";
 
 const createSchema = z.object({
@@ -19,20 +20,21 @@ const createSchema = z.object({
   notes: z.string().optional(),
 });
 
-export async function GET() {
+export const GET = withUser(async (_req, userId) => {
   const items = await prisma.nutritionItem.findMany({
+    where: { userId },
     orderBy: [{ category: "asc" }, { name: "asc" }],
   });
   return NextResponse.json(items);
-}
+});
 
-export async function POST(req: NextRequest) {
+export const POST = withUser(async (req, userId) => {
   const body = await req.json();
   const parsed = createSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
 
-  const item = await prisma.nutritionItem.create({ data: parsed.data });
+  const item = await prisma.nutritionItem.create({ data: { ...parsed.data, userId } });
   return NextResponse.json(item, { status: 201 });
-}
+});

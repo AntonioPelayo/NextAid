@@ -1,10 +1,13 @@
 import { prisma } from "@/lib/prisma";
+import { requireUser } from "@/lib/session";
 import NutritionItemManager from "@/components/NutritionItemManager";
 
 export const dynamic = "force-dynamic";
 
 export default async function NutritionPage() {
+  const user = await requireUser("/nutrition");
   const items = await prisma.nutritionItem.findMany({
+    where: { userId: user.id },
     orderBy: [{ category: "asc" }, { name: "asc" }],
   });
 

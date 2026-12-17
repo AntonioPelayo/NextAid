@@ -1,5 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { withUser, type IdContext } from "@/lib/session";
 import { z } from "zod";
 
 const updateSchema = z
@@ -14,13 +15,10 @@ const updateSchema = z
     { message: "No fields to update" }
   );
 
-export async function GET(
-  _req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
+export const GET = withUser(async (_req, userId, { params }: IdContext) => {
   const { id } = await params;
   const workout = await prisma.workout.findUnique({
-    where: { id },
+    where: { id, userId },
     include: {
       logEntries: {
         include: { item: true },
@@ -37,7 +35,7 @@ export async function GET(
     ...workout,
     points: JSON.parse(workout.points),
   });
-}
+});
 
 const IMPORTED_TAG = "(imported from plan)";
 
@@ -45,10 +43,7 @@ function withImportedTag(notes: string | null): string {
   return notes ? `${notes} ${IMPORTED_TAG}` : IMPORTED_TAG;
 }
 
-export async function PATCH(
-  req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
+export const PATCH = withUser(async (req, userId, { params }: IdContext) => {
   const { id } = await params;
   const body = await req.json();
   const parsed = updateSchema.safeParse(body);
@@ -59,7 +54,7 @@ export async function PATCH(
   if (parsed.data.basedOnPlanId) {
     const [plan, activity] = await Promise.all([
       prisma.workout.findUnique({
-        where: { id: parsed.data.basedOnPlanId },
+        where: { id: parsed.data.basedOnPlanId, userId },
         select: {
           kind: true,
           aidStations: true,
@@ -67,7 +62,7 @@ export async function PATCH(
         },
       }),
       prisma.workout.findUnique({
-        where: { id },
+        where: { id, userId },
         select: {
           _count: { select: { aidStations: true, containerInstances: true } },
         },
@@ -91,7 +86,7 @@ export async function PATCH(
     const importContainers = activity._count.containerInstances === 0;
 
     await prisma.$transaction([
-      prisma.workout.update({ where: { id }, data: parsed.data }),
+      prisma.workout.update({ where: { id, userId }, data: parsed.data }),
       ...(importAidStations && plan.aidStations.length
         ? [
             prisma.aidStation.createMany({
@@ -132,25 +127,22 @@ export async function PATCH(
     ]);
 
     const workout = await prisma.workout.findUnique({
-      where: { id },
+      where: { id, userId },
       select: { id: true, name: true, basedOnPlanId: true },
     });
     return NextResponse.json(workout);
   }
 
   const workout = await prisma.workout.update({
-    where: { id },
+    where: { id, userId },
     data: parsed.data,
     select: { id: true, name: true, basedOnPlanId: true },
   });
   return NextResponse.json(workout);
-}
+});
 
-export async function DELETE(
-  _req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
+export const DELETE = withUser(async (_req, userId, { params }: IdContext) => {
   const { id } = await params;
-  await prisma.workout.delete({ where: { id } });
+  await prisma.workout.delete({ where: { id, userId } });
   return NextResponse.json({ ok: true });
-}
+});

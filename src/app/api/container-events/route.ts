@@ -1,5 +1,7 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { assertOwned } from "@/lib/ownership";
+import { withUser } from "@/lib/session";
 import { z } from "zod";
 import { validateFillChange } from "@/lib/consumptionRules";
 
@@ -20,12 +22,15 @@ const createSchema = z.object({
 // One refill can be several mixes at once, saved together or not at all.
 const bodySchema = z.union([z.object({ fills: z.array(createSchema).min(1) }), createSchema]);
 
-export async function POST(req: NextRequest) {
+export const POST = withUser(async (req, userId) => {
   const body = await req.json();
   const parsed = bodySchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
+
+  const added = "fills" in parsed.data ? parsed.data.fills : [parsed.data];
+  await assertOwned(userId, { instanceIds: added.map((f) => f.instanceId), itemIds: added.map((f) => f.itemId) });
 
   // Adding inventory can't overdraw anything, so no ledger check is needed.
   const create = (data: z.infer<typeof createSchema>) =>
@@ -35,7 +40,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(events, { status: 201 });
   }
   return NextResponse.json(await create(parsed.data), { status: 201 });
-}
+});
 
 // Moves, changes or (with no fills) removes a whole refill at once, so its
 // parts can't end up half changed.
@@ -45,12 +50,14 @@ const replaceSchema = z.object({
   fills: z.array(createSchema.omit({ instanceId: true, type: true })),
 });
 
-export async function PUT(req: NextRequest) {
+export const PUT = withUser(async (req, userId) => {
   const parsed = replaceSchema.safeParse(await req.json());
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
   const { instanceId, replaceIds, fills } = parsed.data;
+
+  await assertOwned(userId, { instanceIds: [instanceId], itemIds: fills.map((f) => f.itemId) });
 
   const current = await prisma.containerEvent.findMany({ where: { id: { in: replaceIds }, instanceId } });
   if (current.length !== replaceIds.length) return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -79,4 +86,4 @@ export async function PUT(req: NextRequest) {
     ...fills.map((f) => prisma.containerEvent.create({ data: { ...f, instanceId, type: "FILL", createdAt } })),
   ]);
   return NextResponse.json(events);
-}
+});

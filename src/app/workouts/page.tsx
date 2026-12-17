@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
+import { requireUser } from "@/lib/session";
 import { logEntryInclude } from "@/lib/consumptionRules";
 import { computeFuelingSummary } from "@/lib/fuelingMath";
 import { formatClock, formatElevation, formatMiles } from "@/lib/format";
@@ -23,12 +24,13 @@ export default async function WorkoutsPage({
 }: {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
+  const user = await requireUser("/workouts");
   const { filter: filterParam } = await searchParams;
   const filter: Filter = filterParam === "plan" || filterParam === "unlogged" ? filterParam : "all";
 
   await backfillWorkoutPreviews();
   const workouts = await prisma.workout.findMany({
-    where: { kind: "ACTIVITY" },
+    where: { kind: "ACTIVITY", userId: user.id },
     orderBy: [{ startedAt: "desc" }, { uploadedAt: "desc" }],
     select: {
       id: true,

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
+import { requireUser } from "@/lib/session";
 import { formatElevation, formatMiles } from "@/lib/format";
 import { containerContents } from "@/lib/nutritionView";
 import { backfillWorkoutPreviews, parsePreview } from "@/lib/workoutPreview";
@@ -35,9 +36,9 @@ function countdown(raceDay: Date, today: Date): string {
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-function loadPlans() {
+function loadPlans(userId: string) {
   return prisma.workout.findMany({
-    where: { kind: "PLAN" },
+    where: { kind: "PLAN", userId },
     orderBy: { uploadedAt: "desc" },
     select: {
       id: true,
@@ -123,8 +124,9 @@ function PlanCard({ plan, today, isUpcoming }: { plan: PlanRow; today: Date; isU
 }
 
 export default async function PlansPage() {
+  const user = await requireUser("/plans");
   await backfillWorkoutPreviews();
-  const plans = await loadPlans();
+  const plans = await loadPlans(user.id);
 
   const today = startOfToday();
   const upcoming = plans

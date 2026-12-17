@@ -1,5 +1,7 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { assertOwned } from "@/lib/ownership";
+import { withUser } from "@/lib/session";
 import { Prisma } from "@/generated/prisma/client";
 import { z } from "zod";
 
@@ -8,12 +10,14 @@ const createSchema = z.object({
   containerId: z.string().min(1),
 });
 
-export async function POST(req: NextRequest) {
+export const POST = withUser(async (req, userId) => {
   const body = await req.json();
   const parsed = createSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
+
+  await assertOwned(userId, { workoutId: parsed.data.workoutId, itemIds: [parsed.data.containerId] });
 
   try {
     const instance = await prisma.containerInstance.create({
@@ -30,4 +34,4 @@ export async function POST(req: NextRequest) {
     }
     throw err;
   }
-}
+});
