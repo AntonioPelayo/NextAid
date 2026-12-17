@@ -6,6 +6,7 @@ import { formatDuration } from "@/lib/format";
 import { distanceAtTime, timeAtDistance, type PaceCurvePoint } from "@/lib/routeGeo";
 import { iconAndColorFor } from "@/lib/nutritionIcons";
 import type { ProfileMarker } from "@/components/ElevationProfile";
+import { useWorkoutHover } from "@/components/WorkoutHoverContext";
 
 type Props = {
   continuous: FuelingStreamPoint[];
@@ -117,7 +118,7 @@ export default function FuelingTimeline({
   const defaultKey = availableMetrics[0]?.key ?? "calories";
   const [metricKey, setMetricKey] = useState<keyof FuelingTotals>(defaultKey);
   const [xAxisMode, setXAxisMode] = useState<XAxisMode>("distance");
-  const [hoverX, setHoverX] = useState<number | null>(null);
+  const { displayDistanceM, setHoveredDistanceM, pinnedDistanceM, togglePinnedDistanceM } = useWorkoutHover();
   const [hoveredMarkerId, setHoveredMarkerId] = useState<string | null>(null);
 
   const metric = METRICS.find((m) => m.key === metricKey) ?? METRICS[0];
@@ -199,10 +200,20 @@ export default function FuelingTimeline({
     );
   }
 
+  function axisXAtSvgX(clientX: number, rect: DOMRect): number {
+    const svgX = ((clientX - rect.left) / rect.width) * WIDTH;
+    const clampedX = Math.max(PAD_LEFT, Math.min(svgX, WIDTH - PAD_RIGHT));
+    return ((clampedX - PAD_LEFT) / PLOT_W) * totalX;
+  }
+
   function handlePointerMove(e: React.PointerEvent<SVGSVGElement>) {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const svgX = ((e.clientX - rect.left) / rect.width) * WIDTH;
-    setHoverX(Math.max(PAD_LEFT, Math.min(svgX, WIDTH - PAD_RIGHT)));
+    const axisX = axisXAtSvgX(e.clientX, e.currentTarget.getBoundingClientRect());
+    setHoveredDistanceM(describeX(axisX).distanceM);
+  }
+
+  function handleClick(e: React.MouseEvent<SVGSVGElement>) {
+    const axisX = axisXAtSvgX(e.clientX, e.currentTarget.getBoundingClientRect());
+    togglePinnedDistanceM(describeX(axisX).distanceM);
   }
 
   // Cross-converts an x position (in whichever unit is on the current axis)
@@ -225,7 +236,17 @@ export default function FuelingTimeline({
     return { distanceM, timeSec };
   }
 
-  const hoverPos = hoverX != null ? ((hoverX - PAD_LEFT) / PLOT_W) * totalX : null;
+  // Reverse of describeX: converts a shared hover distance back into an x
+  // position in whichever unit is on the current axis, so hover state set by
+  // the map or elevation profile (always distance-keyed) can be plotted here.
+  function axisXForDistance(distanceM: number): number {
+    if (xAxisMode === "distance") return distanceM;
+    if (paceCurve) return timeAtDistance(paceCurve, distanceM);
+    return workoutDistanceM > 0 ? (distanceM / workoutDistanceM) * workoutDurationSec : 0;
+  }
+
+  const hoverPos = displayDistanceM != null ? axisXForDistance(displayDistanceM) : null;
+  const hoverX = hoverPos != null ? xScale(hoverPos) : null;
   const hoverValue =
     hoverPos != null
       ? valueAt(discretePoints, hoverPos, "step") + valueAt(continuousPoints, hoverPos, "linear")
@@ -270,10 +291,11 @@ export default function FuelingTimeline({
       <div className="relative">
         <svg
           viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-          className="w-full block"
+          className="w-full block cursor-pointer"
           style={{ aspectRatio: `${WIDTH} / ${HEIGHT}` }}
           onPointerMove={handlePointerMove}
-          onPointerLeave={() => setHoverX(null)}
+          onPointerLeave={() => setHoveredDistanceM(null)}
+          onClick={handleClick}
         >
           <line
             x1={PAD_LEFT}
@@ -375,6 +397,16 @@ export default function FuelingTimeline({
             {metric.format(hoverValue)} {metric.unit} · {metersToMiles(hoverDesc.distanceM).toFixed(2)} mi ·{" "}
             {formatDuration(hoverDesc.timeSec)}
           </div>
+        )}
+
+        {pinnedDistanceM != null && (
+          <button
+            type="button"
+            onClick={() => togglePinnedDistanceM(pinnedDistanceM)}
+            className="absolute top-1 right-1 z-10 rounded-md border border-black/10 dark:border-white/10 bg-background px-1.5 py-0.5 text-[10px] text-black/50 dark:text-white/50 hover:text-black/80 dark:hover:text-white/80"
+          >
+            Unpin ×
+          </button>
         )}
 
         {eventPositions.map((p) => {

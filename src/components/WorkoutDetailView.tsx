@@ -23,6 +23,7 @@ import FuelingTimeline from "@/components/FuelingTimeline";
 import PlanPicker from "@/components/PlanPicker";
 import PlanDiff from "@/components/PlanDiff";
 import { computePlanDiff } from "@/lib/planDiff";
+import { WorkoutHoverProvider } from "@/components/WorkoutHoverContext";
 
 export default async function WorkoutDetailView({
   id,
@@ -214,41 +215,43 @@ export default async function WorkoutDetailView({
         )}
       </div>
 
-      <RouteMap points={points} markers={nutritionMarkers} />
+      <WorkoutHoverProvider>
+        <RouteMap points={points} markers={nutritionMarkers} distances={distances} />
 
-      <ElevationProfile series={elevationSeries} markers={nutritionMarkers} paceCurve={paceCurve} />
+        <ElevationProfile series={elevationSeries} markers={nutritionMarkers} paceCurve={paceCurve} />
 
-      <div className="grid gap-8 md:grid-cols-2">
-        <div>
-          <h2 className="text-lg font-medium mb-3">Add aid station</h2>
-          <AidStationForm workoutId={workout.id} workoutDistanceM={workout.distanceM} />
+        <div className="grid gap-8 md:grid-cols-2">
+          <div>
+            <h2 className="text-lg font-medium mb-3">Add aid station</h2>
+            <AidStationForm workoutId={workout.id} workoutDistanceM={workout.distanceM} />
+          </div>
+
+          <div>
+            <h2 className="text-lg font-medium mb-3">Aid stations</h2>
+            <AidStationsList
+              workoutId={workout.id}
+              workoutDistanceM={workout.distanceM}
+              aidStations={workout.aidStations}
+            />
+          </div>
         </div>
 
         <div>
-          <h2 className="text-lg font-medium mb-3">Aid stations</h2>
-          <AidStationsList
-            workoutId={workout.id}
-            workoutDistanceM={workout.distanceM}
-            aidStations={workout.aidStations}
-          />
+          <h2 className="text-lg font-medium mb-3">Fueling</h2>
+          <div className="flex flex-col gap-3">
+            <FuelingSummary totals={fueling.totals} perHour={fueling.perHour} perMile={fueling.perMile} />
+            <FuelingTimeline
+              continuous={fueling.continuous}
+              discrete={fueling.discrete}
+              totals={fueling.totals}
+              workoutDurationSec={workout.durationSec}
+              workoutDistanceM={workout.distanceM}
+              paceCurve={paceCurve}
+              markers={nutritionMarkers}
+            />
+          </div>
         </div>
-      </div>
-
-      <div>
-        <h2 className="text-lg font-medium mb-3">Fueling</h2>
-        <div className="flex flex-col gap-3">
-          <FuelingSummary totals={fueling.totals} perHour={fueling.perHour} perMile={fueling.perMile} />
-          <FuelingTimeline
-            continuous={fueling.continuous}
-            discrete={fueling.discrete}
-            totals={fueling.totals}
-            workoutDurationSec={workout.durationSec}
-            workoutDistanceM={workout.distanceM}
-            paceCurve={paceCurve}
-            markers={nutritionMarkers}
-          />
-        </div>
-      </div>
+      </WorkoutHoverProvider>
 
       {planDiffRows && (
         <div>
