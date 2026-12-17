@@ -4,6 +4,7 @@ import { formatClock, formatElevation, formatMiles } from "@/lib/format";
 import WorkoutNameEditor from "@/components/WorkoutNameEditor";
 import PlanPicker from "@/components/PlanPicker";
 import ModeToggle, { type ActivityMode } from "@/components/ModeToggle";
+import PlanStartEditor from "@/components/PlanStartEditor";
 
 const dateFormat = new Intl.DateTimeFormat("en-US", {
   weekday: "short",
@@ -35,6 +36,7 @@ export default function WorkoutHeader({
     distanceM: number;
     durationSec: number;
     startedAt: Date | null;
+    plannedStartAt: Date | null;
     basedOnPlan: { id: string; name: string } | null;
   };
   kind: "ACTIVITY" | "PLAN";
@@ -58,7 +60,7 @@ export default function WorkoutHeader({
           )}
           <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-black/60">
             {isPlan ? (
-              <span>Plan</span>
+              <PlanStartEditor workoutId={workout.id} plannedStartAt={workout.plannedStartAt} />
             ) : workout.startedAt ? (
               <span>
                 {dateFormat.format(workout.startedAt)} · Started {timeFormat.format(workout.startedAt)}
