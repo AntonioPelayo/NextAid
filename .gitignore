@@ -14,6 +14,9 @@ docs/app-mockups/
 .DS_Store
 *.pem
 
+# scraped product data: lives on the backend only, never in git
+nutrition-catalog*.json
+
 # debug
 npm-debug.log*
 yarn-debug.log*
