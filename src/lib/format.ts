@@ -33,3 +33,24 @@ export function containerLabel(container: { name: string; brand?: string | null 
   if (!brand || container.name.toLowerCase().startsWith(brand.toLowerCase())) return container.name;
   return `${brand} ${container.name}`;
 }
+
+/** Header-style distance: one decimal, "24.8 mi". */
+export function formatMiles(meters: number): string {
+  return `${(meters / 1609.344).toFixed(1)} mi`;
+}
+
+/** Stopwatch-style elapsed time: "4:36:12", or "36:12" under an hour. */
+export function formatClock(totalSec: number): string {
+  const sec = Math.max(0, Math.round(totalSec));
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  const mm = String(m).padStart(h > 0 ? 2 : 1, "0");
+  const ss = String(s).padStart(2, "0");
+  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+/** Elevation in feet with thousands separators: "4,820 ft". */
+export function formatElevation(meters: number): string {
+  return `${Math.round(meters * 3.28084).toLocaleString("en-US")} ft`;
+}
