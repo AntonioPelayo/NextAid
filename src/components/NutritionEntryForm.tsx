@@ -6,7 +6,15 @@ import { Info, Minus, PackageCheck, Plus, Search } from "lucide-react";
 import MomentPicker from "@/components/MomentPicker";
 import { useWorkoutHover } from "@/components/WorkoutHoverContext";
 import { containerLabel, formatMiles, formatVolume } from "@/lib/format";
-import { bottleAt, capacityMl, itemsLeftAt, shortfallIfTaken } from "@/lib/inventory";
+import {
+  bottleAt,
+  capacityMl,
+  itemsLeftAt,
+  refillVolume,
+  sameMixAgain,
+  shortfallIfTaken,
+  suggestRefills,
+} from "@/lib/inventory";
 import { readApiError, saveLogEntry } from "@/lib/saveLogEntry";
 import {
   momentAt,
@@ -146,6 +154,9 @@ export default function NutritionEntryForm({
   const [mixId, setMixId] = useState<string | null>(null);
   const [mixServings, setMixServings] = useState("1");
   const [fillMl, setFillMl] = useState<string | null>(null);
+  // A refill implied by a drink: whether to save it, and where it happened.
+  const [addRefill, setAddRefill] = useState(true);
+  const [refillSpotM, setRefillSpotM] = useState<number | null>(null);
   const [rating, setRating] = useState<number | null>(entry?.rating ?? null);
   const [notes, setNotes] = useState(entry?.notes ?? "");
   const [submitting, setSubmitting] = useState(false);
@@ -191,22 +202,22 @@ export default function NutritionEntryForm({
   const sipMl = parseFloat(volumeMl);
   const validSip = Number.isFinite(sipMl) && sipMl > 0;
   const sipShortfall = bottle && validSip ? shortfallIfTaken(bottle, at, { volumeMl: sipMl }, entry) : null;
+  const suggestion =
+    bottle && moment && sipShortfall
+      ? suggestRefills(bottle, moment, sipMl, { route, aidStations, exclude: entry, preferredM: refillSpotM })
+      : null;
+  const impliedRefills = suggestion && addRefill ? suggestion.refills : [];
 
   // ---- Refill: the same mix as last time, topped up to the same level ----
   const mixes = items.filter((i) => i.category === "HYDRATION");
-  const lastRefill = (bottleState?.lastRefill ?? []).filter((f) => f.itemId && f.volumeMl);
-  const lastRefillMl = lastRefill.reduce((sum, f) => sum + f.volumeMl!, 0);
+  const lastRefill = bottleState?.lastRefill ?? [];
   const sameMix = mixId == null && lastRefill.length > 0;
-  const fullMl = (bottle && capacityMl(bottle)) ?? (lastRefillMl || null);
+  const fullMl = (bottle && capacityMl(bottle)) ?? (refillVolume(lastRefill) || null);
   const roomMl = fullMl != null ? Math.round(fullMl - (bottleState?.leftMl ?? 0)) : 0;
   const refillMlText = fillMl ?? (roomMl > 0 ? String(roomMl) : "");
   const refillMl = parseFloat(refillMlText);
   const fills = sameMix
-    ? lastRefill.map((f) => ({
-        itemId: f.itemId!,
-        quantity: round(((f.quantity ?? 0) * refillMl) / lastRefillMl),
-        volumeMl: round((f.volumeMl! * refillMl) / lastRefillMl),
-      }))
+    ? sameMixAgain(lastRefill, refillMl)
     : [{ itemId: mixId ?? mixes[0]?.id ?? "", quantity: parseFloat(mixServings), volumeMl: refillMl }];
   const validFill = fills.every((f) => f.itemId !== "" && f.volumeMl > 0 && f.quantity >= 0);
   const mixName = (id: string) => items.find((i) => i.id === id)?.name ?? "mix";
@@ -235,6 +246,8 @@ export default function NutritionEntryForm({
     setMixId(null);
     setMixServings("1");
     setFillMl(null);
+    setAddRefill(true);
+    setRefillSpotM(null);
     setSaved(null);
   }
 
@@ -260,6 +273,8 @@ export default function NutritionEntryForm({
       setMixId(null);
       setMixServings("1");
       setFillMl(null);
+      setAddRefill(true);
+      setRefillSpotM(null);
       setRating(null);
       setNotes("");
     } catch (err) {
@@ -279,7 +294,7 @@ export default function NutritionEntryForm({
     return save(async () => {
       const none = isEditing ? null : undefined; // PATCH clears with null; POST omits
       const isItem = "item" in what;
-      const { id, packed, packedEventId } = await saveLogEntry(
+      const { id, packed, fillEventIds } = await saveLogEntry(
         isEditing ? "PATCH" : "POST",
         isEditing ? `/api/log-entries/${entry.id}` : "/api/log-entries",
         {
@@ -289,6 +304,16 @@ export default function NutritionEntryForm({
           quantity: isItem ? amount : 1,
           volumeMl: isItem ? none : what.ml,
           ...position,
+          refills:
+            isItem || impliedRefills.length === 0
+              ? undefined
+              : impliedRefills.flatMap((r) =>
+                  r.portions.map((p) => ({
+                    ...p,
+                    timeOffsetSec: r.moment.timeSec ?? undefined,
+                    distanceOffsetM: r.moment.distanceM,
+                  }))
+                ),
           rating: rating ?? none,
           notes: notes.trim() || none,
         },
@@ -298,10 +323,14 @@ export default function NutritionEntryForm({
         ? `${amount} × ${what.item.name}${where}${
             packed ? `, and packed ${packed.missing} more in ${packed.containerName} at the start` : ""
           }`
-        : `${formatVolume(what.ml)} from ${containerLabel(what.bottle.container)}${where}`;
+        : `${formatVolume(what.ml)} from ${containerLabel(what.bottle.container)}${where}${
+            impliedRefills.length > 0
+              ? `, refilled ${impliedRefills.map((r) => r.spot.label).join(" and ")}`
+              : ""
+          }`;
       return {
         text,
-        undoUrls: [`/api/log-entries/${id}`, ...(packedEventId ? [`/api/container-events/${packedEventId}`] : [])],
+        undoUrls: [`/api/log-entries/${id}`, ...fillEventIds.map((f) => `/api/container-events/${f}`)],
       };
     });
   }
@@ -351,7 +380,7 @@ export default function NutritionEntryForm({
       ? bottle != null && validFill
       : item
       ? validAmount
-      : action === "DRANK" && bottle != null && validSip && (isPlan || sipShortfall == null));
+      : action === "DRANK" && bottle != null && validSip && (isPlan || sipShortfall == null || impliedRefills.length > 0));
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -375,7 +404,7 @@ export default function NutritionEntryForm({
     : item
     ? `Save · ${verb[action]} ${validAmount ? amount : "…"} ${item.name}`
     : bottle
-    ? `Save · ${verb.DRANK} ${validSip ? formatVolume(sipMl) : "…"}`
+    ? `Save · ${verb.DRANK} ${validSip ? formatVolume(sipMl) : "…"}${impliedRefills.length > 0 ? " + refill" : ""}`
     : "Save";
 
   const actions: Action[] = isEditing ? ["ATE", "DRANK"] : ["ATE", "DRANK", "REFILLED"];
@@ -423,30 +452,33 @@ export default function NutritionEntryForm({
             </p>
           )}
           {bottles.map((b) => {
-            const { leftMl } = bottleAt(b, at, entry);
+            const { leftMl, lastRefill: refillBefore } = bottleAt(b, at, entry);
+            const isEmpty = leftMl < 0.5;
+            // Finishing an empty bottle means it was refilled, so it held a full one.
+            const finishMl = isEmpty ? capacityMl(b) ?? refillVolume(refillBefore) : leftMl;
+            const canFinish = finishMl > 0 && (!isEmpty || refillBefore.length > 0);
             return (
               <div key={b.id} className="flex items-stretch gap-2">
                 <div className="min-w-0 flex-1">
                   <Choice
                     selected={bottleId === b.id}
                     onClick={() => pickBottle(b.id)}
-                    meta={moment ? (leftMl >= 0.5 ? `~${formatVolume(leftMl)} left` : "empty") : undefined}
+                    meta={moment ? (isEmpty ? "empty" : `~${formatVolume(leftMl)} left`) : undefined}
                   >
                     {containerLabel(b.container)}
                   </Choice>
                 </div>
-                {action === "DRANK" && !isEditing && moment && leftMl >= 0.5 && (
+                {action === "DRANK" && !isEditing && moment && canFinish && (
                   <button
                     type="button"
                     disabled={submitting}
                     onClick={() => {
-                      // Finishing it here can contradict drinking logged further on.
-                      const short = isPlan ? null : shortfallIfTaken(b, at, { volumeMl: leftMl });
-                      if (short) {
+                      // If that only works with a refill, show it for a look before saving.
+                      if (shortfallIfTaken(b, at, { volumeMl: finishMl })) {
                         pickBottle(b.id);
-                        setVolumeMl(String(round(leftMl)));
+                        setVolumeMl(String(Math.floor(finishMl * 100) / 100));
                       } else {
-                        saveConsumption({ bottle: b, ml: leftMl });
+                        saveConsumption({ bottle: b, ml: finishMl });
                       }
                     }}
                     title={`${isPlan ? "Drink" : "Drank"} everything left in it`}
@@ -474,7 +506,56 @@ export default function NutritionEntryForm({
               className={inputClass}
             />
           </label>
-          {sipShortfall && (
+          {sipShortfall && suggestion && (
+            <div className="mt-2 flex flex-col gap-2 rounded-md border border-sky-700/30 bg-sky-500/5 px-3 py-2 text-xs">
+              <p className="text-black/70">
+                {isFurtherOn(sipShortfall.distanceOffsetM)
+                  ? `You ${isPlan ? "plan to drink" : "also drank"} from it at mi ${(
+                      sipShortfall.distanceOffsetM! / 1609.344
+                    ).toFixed(1)}, so it ${isPlan ? "needs a refill" : "must have been refilled"}.`
+                  : `${
+                      sipShortfall.available < 0.5
+                        ? `It ${isPlan ? "will be" : "was"} empty here`
+                        : `Only ${formatVolume(sipShortfall.available)} ${isPlan ? "will be" : "was"} left here`
+                    }, so it ${isPlan ? "needs a refill" : "must have been refilled"}.`}
+              </p>
+              <label className="flex items-center gap-2 font-medium">
+                <input type="checkbox" checked={addRefill} onChange={(e) => setAddRefill(e.target.checked)} />
+                {isPlan ? "Plan a refill" : "Add the refill"}
+              </label>
+              {addRefill && (
+                <>
+                  <select
+                    aria-label="Where it was refilled"
+                    value={suggestion.refills[0].spot.distanceM}
+                    onChange={(e) => setRefillSpotM(Number(e.target.value))}
+                    className="w-full rounded-md border border-black/15 bg-white px-2 py-1.5"
+                  >
+                    {suggestion.spots.map((s) => (
+                      <option key={s.distanceM} value={s.distanceM}>
+                        {s.label.charAt(0).toUpperCase() + s.label.slice(1)}
+                      </option>
+                    ))}
+                  </select>
+                  {suggestion.refills.slice(1).map((r) => (
+                    <p key={r.moment.distanceM} className="text-black/70">
+                      And again {r.spot.label}.
+                    </p>
+                  ))}
+                  <p className="text-black/60">
+                    {formatVolume(suggestion.refills[0].portions.reduce((sum, p) => sum + p.volumeMl, 0))}, same mix as
+                    last time: {suggestion.refills[0].portions.map((p) => `${p.quantity} × ${mixName(p.itemId)}`).join(" + ")}
+                  </p>
+                </>
+              )}
+              {!addRefill && (
+                <p className="text-amber-700">
+                  {isPlan ? "The plan will show it running short." : "Without a refill, lower the amount to save this."}
+                </p>
+              )}
+            </div>
+          )}
+          {sipShortfall && !suggestion && (
             <p className="mt-2 text-xs text-amber-700">
               {isFurtherOn(sipShortfall.distanceOffsetM)
                 ? `That leaves too little for the drink ${isPlan ? "planned" : "logged"} at mi ${(
@@ -485,17 +566,12 @@ export default function NutritionEntryForm({
                 : `Only ${formatVolume(sipShortfall.available)} ${isPlan ? "will be" : "was"} in it here.`}{" "}
               {isPlan ? (
                 "The plan will show it running short."
-              ) : isFurtherOn(sipShortfall.distanceOffsetM) ? (
-                "If you refilled it in between, log that refill first, then come back to this."
               ) : isEditing ? (
-                "If you refilled it before this, log that refill first."
+                "Log the missing fill first."
               ) : (
-                <>
-                  Did you refill it before this?{" "}
-                  <button type="button" onClick={() => switchTo("REFILLED")} className="underline">
-                    Log the refill first
-                  </button>
-                </>
+                <button type="button" onClick={() => switchTo("REFILLED")} className="underline">
+                  Log a fill
+                </button>
               )}
             </p>
           )}

@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { containerLabel } from "@/lib/format";
 import {
@@ -27,6 +28,23 @@ export type LogEntryShape = {
   timeOffsetSec: number | null;
   distanceOffsetM: number | null;
 };
+
+/**
+ * Refills that have to exist for an entry to be possible ("it was empty, so I
+ * must have refilled it"), saved together with the entry.
+ */
+export const refillsSchema = z
+  .array(
+    z.object({
+      itemId: z.string().min(1),
+      quantity: z.number().nonnegative(),
+      volumeMl: z.number().positive(),
+      timeOffsetSec: z.number().int().nonnegative().optional(),
+      distanceOffsetM: z.number().nonnegative(),
+    })
+  )
+  .max(50);
+export type EntryRefill = z.infer<typeof refillsSchema>[number];
 
 /** Missing packed servings that would make an activity entry valid. */
 export type PackShortfall = {
@@ -76,9 +94,11 @@ function describe(carryMode: "LIQUID" | "SOLID" | null, first: Shortfall): strin
  */
 export async function validateLogEntry(
   entry: LogEntryShape,
-  existingId: string | null
+  existingId: string | null,
+  refills: EntryRefill[] = []
 ): Promise<RuleViolation | null> {
   if (!entry.sourceInstanceId) {
+    if (refills.length > 0) return { error: "Only a bottle or flask can be refilled" };
     if (!entry.itemId) return { error: "Pick an item" };
     if (entry.volumeMl != null) return { error: "Volume only applies when drinking from a container" };
     return null;
@@ -93,6 +113,7 @@ export async function validateLogEntry(
   if (isLiquid && (entry.itemId || !entry.volumeMl)) {
     return { error: "Drinking from a bottle or flask is logged as a volume (ml) of what's in it" };
   }
+  if (!isLiquid && refills.length > 0) return { error: "Only a bottle or flask can be refilled" };
   if (!isLiquid && (!entry.itemId || entry.volumeMl != null)) {
     return { error: "Pick which item was taken from the container" };
   }
@@ -116,7 +137,14 @@ export async function validateLogEntry(
     // An edited entry keeps its place among events at the same spot.
     createdAt: instance.logEntries.find((e) => e.id === existingId)?.createdAt ?? new Date(),
   };
-  const shortfalls = shortfallsOf(instance.container.carryMode, instance.events, [
+  const added: ContainerFillInput[] = refills.map((r, i) => ({
+    ...r,
+    id: `refill-${i}`,
+    item: null,
+    timeOffsetSec: r.timeOffsetSec ?? null,
+    createdAt: justBefore(candidate.createdAt),
+  }));
+  const shortfalls = shortfallsOf(instance.container.carryMode, [...instance.events, ...added], [
     ...others.map(asConsumption),
     candidate,
   ]);
@@ -165,6 +193,19 @@ export async function validateFillChange(
   return shortfalls.length
     ? `${describe(instance.container.carryMode, shortfalls[0])}. Remove or move what was consumed from it first.`
     : null;
+}
+
+function justBefore(date: string | Date): Date {
+  return new Date(new Date(date).getTime() - 1);
+}
+
+/** The FILLs to save with an entry created at `entryCreatedAt`. */
+export function createRefills(instanceId: string, refills: EntryRefill[], entryCreatedAt: Date) {
+  return refills.map((r) =>
+    prisma.containerEvent.create({
+      data: { ...r, instanceId, type: "FILL", createdAt: justBefore(entryCreatedAt) },
+    })
+  );
 }
 
 /** A FILL at the start of the route that packs the missing servings. */

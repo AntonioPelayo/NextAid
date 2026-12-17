@@ -60,7 +60,11 @@ Status: reviewed 2026-12-17. Nothing is built yet, and open questions below need
    "Refilled" repeats the whole last mix (several fills at one stop count as one refill). Items are matched to a vest
    quietly (`lib/inventory.ts`) or noted as unplanned; no `confirm()` prompts. Every save has Undo. While logging,
    clicking another spot moves the pin. Container ledgers now sort by distance, then time (`sortLedger`).
-   Next: inferred refills. Not built: typing a time of day, Note events.
+   **Suggested refills (done 2026-12-17):** when a drink is only possible with a refill (finished early but drunk from
+   later, or drunk from while empty), the form suggests it and saves both together (`suggestRefills`). Spot: aid station,
+   else the longest GPS stop of 90 s+, else right after the last drink; the user can change it.
+   **Layout:** Planned vs. actual sits right under the per-hour cards; Carrying is a full-width row in both modes.
+   Not built: typing a time of day, Note events.
 2. **Event timeline v2:** clock times, Start/Finish, drink contents, aid station grouping, selection synced with
    the map and elevation profile.
 3. **Fueling review:** planned vs actual per-hour cards and the % of plan bar chart.

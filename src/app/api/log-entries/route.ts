@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
-import { logEntryInclude, packAtStart, validateLogEntry } from "@/lib/consumptionRules";
+import { createRefills, logEntryInclude, packAtStart, refillsSchema, validateLogEntry } from "@/lib/consumptionRules";
 
 // A log entry is either servings of an item (optionally taken from a SOLID
 // container in this workout), or a volume sipped from a LIQUID container.
@@ -19,6 +19,8 @@ const createSchema = z.object({
   // Activity only: if the source container didn't have enough packed, add the
   // missing servings to what was packed at the start (after the user agreed).
   autoPack: z.boolean().optional(),
+  // Refills of the source bottle that this drink implies, saved with it.
+  refills: refillsSchema.optional(),
 });
 
 export async function POST(req: NextRequest) {
@@ -27,7 +29,7 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
-  const { autoPack, ...data } = parsed.data;
+  const { autoPack, refills = [], ...data } = parsed.data;
 
   const violation = await validateLogEntry(
     {
@@ -39,16 +41,26 @@ export async function POST(req: NextRequest) {
       timeOffsetSec: data.timeOffsetSec ?? null,
       distanceOffsetM: data.distanceOffsetM ?? null,
     },
-    null
+    null,
+    refills
   );
   if (violation && !(autoPack && violation.shortfall)) {
     return NextResponse.json(violation, { status: violation.shortfall ? 409 : 400 });
   }
 
-  const create = prisma.logEntry.create({ data, include: logEntryInclude });
+  const createdAt = new Date();
+  const create = prisma.logEntry.create({ data: { ...data, createdAt }, include: logEntryInclude });
+  // The ids of anything saved along with the entry are returned so it can be undone.
   if (violation?.shortfall) {
     const [pack, entry] = await prisma.$transaction([packAtStart(violation.shortfall), create]);
-    return NextResponse.json({ ...entry, packedEventId: pack.id }, { status: 201 }); // so it can be undone
+    return NextResponse.json({ ...entry, fillEventIds: [pack.id] }, { status: 201 });
+  }
+  if (refills.length > 0) {
+    const [entry, ...fills] = await prisma.$transaction([
+      create,
+      ...createRefills(data.sourceInstanceId!, refills, createdAt),
+    ]);
+    return NextResponse.json({ ...entry, fillEventIds: fills.map((f) => f.id) }, { status: 201 });
   }
   return NextResponse.json(await create, { status: 201 });
 }

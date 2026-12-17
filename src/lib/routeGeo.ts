@@ -173,3 +173,25 @@ export function distanceAtTime(curve: PaceCurvePoint[], targetTimeSec: number): 
   }
   return curve[curve.length - 1].distanceM;
 }
+
+/**
+ * The longest stop between two distances: staying within 25 m for at least
+ * 90 seconds, which is slower than even a steep hike.
+ */
+export function longestStop(
+  curve: PaceCurvePoint[],
+  fromM: number,
+  toM: number
+): { distanceM: number; durationSec: number } | null {
+  const points = curve.filter((p) => p.distanceM >= fromM && p.distanceM <= toM);
+  let best: { distanceM: number; durationSec: number } | null = null;
+  let start = 0;
+  for (let end = 1; end < points.length; end++) {
+    while (points[end].distanceM - points[start].distanceM > 25) start++;
+    const durationSec = points[end].timeSec - points[start].timeSec;
+    if (durationSec >= 90 && durationSec > (best?.durationSec ?? 0)) {
+      best = { distanceM: points[start].distanceM, durationSec };
+    }
+  }
+  return best;
+}

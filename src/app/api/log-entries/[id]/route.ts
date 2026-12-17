@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
-import { logEntryInclude, packAtStart, validateLogEntry } from "@/lib/consumptionRules";
+import { createRefills, logEntryInclude, packAtStart, refillsSchema, validateLogEntry } from "@/lib/consumptionRules";
 
 // Partial update: omitted fields keep their current value, null clears.
 const updateSchema = z.object({
@@ -14,6 +14,7 @@ const updateSchema = z.object({
   rating: z.number().int().min(1).max(5).optional().nullable(),
   notes: z.string().optional().nullable(),
   autoPack: z.boolean().optional(), // see POST /api/log-entries
+  refills: refillsSchema.optional(), // see POST /api/log-entries
 });
 
 export async function PATCH(
@@ -29,7 +30,7 @@ export async function PATCH(
 
   const current = await prisma.logEntry.findUnique({ where: { id } });
   if (!current) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  const { autoPack, ...changes } = parsed.data;
+  const { autoPack, refills = [], ...changes } = parsed.data;
   const merged = { ...current, ...changes };
 
   const violation = await validateLogEntry(
@@ -42,7 +43,8 @@ export async function PATCH(
       timeOffsetSec: merged.timeOffsetSec,
       distanceOffsetM: merged.distanceOffsetM,
     },
-    id
+    id,
+    refills
   );
   if (violation && !(autoPack && violation.shortfall)) {
     return NextResponse.json(violation, { status: violation.shortfall ? 409 : 400 });
@@ -51,6 +53,13 @@ export async function PATCH(
   const update = prisma.logEntry.update({ where: { id }, data: changes, include: logEntryInclude });
   if (violation?.shortfall) {
     const [, entry] = await prisma.$transaction([packAtStart(violation.shortfall), update]);
+    return NextResponse.json(entry);
+  }
+  if (refills.length > 0) {
+    const [entry] = await prisma.$transaction([
+      update,
+      ...createRefills(merged.sourceInstanceId!, refills, current.createdAt),
+    ]);
     return NextResponse.json(entry);
   }
   return NextResponse.json(await update);

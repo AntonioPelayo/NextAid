@@ -13,6 +13,7 @@ export async function readApiError(res: Response, fallback: string): Promise<str
  * a 409 with the shortfall. With `autoPack` (the user explicitly said it came
  * from that container), the missing servings are added to its starting pack,
  * and what was added is returned as `packed` so the UI can say so.
+ * `fillEventIds` are container fills a new entry was saved with, for undo.
  * Throws with a readable message on any other failure.
  */
 export async function saveLogEntry(
@@ -20,7 +21,7 @@ export async function saveLogEntry(
   url: string,
   body: Record<string, unknown>,
   { autoPack = false }: { autoPack?: boolean } = {}
-): Promise<{ id: string; packed: PackShortfall | null; packedEventId?: string }> {
+): Promise<{ id: string; packed: PackShortfall | null; fillEventIds: string[] }> {
   const send = (extra: Record<string, unknown> = {}) =>
     fetch(url, {
       method,
@@ -35,6 +36,6 @@ export async function saveLogEntry(
     res = await send({ autoPack: true });
   }
   if (!res.ok) throw new Error(await readApiError(res, "Failed to save entry"));
-  const { id, packedEventId } = (await res.json()) as { id: string; packedEventId?: string };
-  return { id, packed, packedEventId };
+  const { id, fillEventIds = [] } = (await res.json()) as { id: string; fillEventIds?: string[] };
+  return { id, packed, fillEventIds };
 }
