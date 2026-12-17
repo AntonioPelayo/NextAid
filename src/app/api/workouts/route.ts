@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { parseGpx } from "@/lib/gpx";
+import { computePreview, previewColumns } from "@/lib/workoutPreview";
 
 export async function GET() {
   const workouts = await prisma.workout.findMany({
@@ -54,6 +55,7 @@ export async function POST(req: NextRequest) {
       distanceM: parsed.distanceM,
       durationSec: parsed.durationSec,
       startedAt: parsed.startedAt,
+      ...previewColumns(computePreview(parsed.points)),
     },
     select: { id: true, name: true },
   });

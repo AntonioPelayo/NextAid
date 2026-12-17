@@ -27,6 +27,12 @@ model Workout {
   durationSec        Int
   startedAt          DateTime?
   uploadedAt         DateTime            @default(now())
+  /// Plans only: when the race starts (date and time). Drives "Upcoming" on the plans list.
+  plannedStartAt     DateTime?
+  /// Derived from points at upload (lib/workoutPreview.ts), so lists don't parse whole tracks.
+  previewRoute       String? // JSON [[lat, lon], ...], ~120 points evenly spaced by distance
+  previewElevation   String? // JSON [meters, ...], ~120 samples evenly spaced by distance
+  elevationGainM     Float?
   basedOnPlanId      String? // for ACTIVITY workouts: the PLAN they were based on
   basedOnPlan        Workout?            @relation("WorkoutBasedOnPlan", fields: [basedOnPlanId], references: [id], onDelete: SetNull)
   derivedWorkouts    Workout[]           @relation("WorkoutBasedOnPlan")

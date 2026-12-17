@@ -6,10 +6,13 @@ const updateSchema = z
   .object({
     name: z.string().min(1).optional(),
     basedOnPlanId: z.string().min(1).nullable().optional(),
+    // Plans only: race start, as an ISO date-time; null clears it.
+    plannedStartAt: z.iso.datetime({ offset: true }).nullable().optional(),
   })
-  .refine((data) => data.name !== undefined || data.basedOnPlanId !== undefined, {
-    message: "No fields to update",
-  });
+  .refine(
+    (data) => data.name !== undefined || data.basedOnPlanId !== undefined || data.plannedStartAt !== undefined,
+    { message: "No fields to update" }
+  );
 
 export async function GET(
   _req: NextRequest,
