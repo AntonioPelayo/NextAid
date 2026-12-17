@@ -259,10 +259,11 @@ export default async function WorkoutDetailView({
           instances={workout.containerInstances}
           entries={workout.logEntries}
           warnings={warnings}
-          // Elements passed from this server component into a client component
-          // arrive with their children as arrays, so sibling children need keys.
+          // NutritionSection places these next to its own elements, and elements
+          // passed from a server component into a client one aren't treated as
+          // static JSX there, so React needs keys on them (and their children).
           fueling={
-            <div className="flex flex-col gap-3">
+            <div key="fueling" className="flex flex-col gap-3">
               <FuelingSummary
                 key="summary"
                 totals={fueling.totals}
@@ -283,7 +284,7 @@ export default async function WorkoutDetailView({
           }
           planDiff={
             planDiffRows && (
-              <div>
+              <div key="plan-diff">
                 <h2 key="title" className="text-lg font-medium mb-3">
                   Planned vs actual ({workout.basedOnPlan!.name})
                 </h2>
